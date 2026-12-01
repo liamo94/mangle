@@ -52,6 +52,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     private var writtenScratchDraft: EditorDraft?
     private static let editorSizeKey = "EditorWindowSize"
     private static let historySizeKey = "HistoryWindowSize"
+    /// Top-left corner of the editor or History, whichever moved last.
+    private static let windowPositionKey = "WindowTopLeft"
     private static let takeOverNotification = Notification.Name("liamo.co.mangle.takeOver")
     /// Global monitor for the ⌘C ⌘C trigger (see `updateDoubleCopyMonitor`).
     private var doubleCopyMonitor: Any?
@@ -1254,10 +1256,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
     
     /// Puts `window` where `anchor` was (top-left corners aligned, since the windows differ
-    /// in size), or near the cursor when there's no anchor.
+    /// in size), or where the Windows Open setting says when there's no anchor.
     private func place(_ window: NSWindow, replacing anchor: NSRect?) {
         guard let anchor else {
-            positionWindowNearCursor(window)
+            switch SettingsManager.shared.windowPlacement {
+            case .cursor: positionWindowNearCursor(window)
+            case .center: centerWindow(window, on: screenAtCursor())
+            case .lastPosition: if !positionWindowAtLastPosition(window) { positionWindowNearCursor(window) }
+            }
             return
         }
         guard anchor != window.frame else { return }
@@ -1275,6 +1281,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         let x = max(sf.minX, min(cursor.x - wf.width / 2,  sf.maxX - wf.width))
         let y = min(sf.maxY - wf.height, max(sf.minY, cursor.y - wf.height / 2))
         window.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+    
+    /// Returns false when there's no saved position, or its display is no longer connected.
+    private func positionWindowAtLastPosition(_ window: NSWindow) -> Bool {
+        guard let string = UserDefaults.standard.string(forKey: Self.windowPositionKey) else { return false }
+        let topLeft = NSPointFromString(string)
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(topLeft, $0.frame, false) }) else { return false }
+        // The other window may be bigger, or the display smaller now; keep it on screen,
+        // top-left first.
+        let sf = screen.visibleFrame
+        let wf = window.frame
+        let x = max(sf.minX, min(topLeft.x, sf.maxX - wf.width))
+        let y = min(sf.maxY, max(topLeft.y, sf.minY + wf.height))
+        window.setFrameTopLeftPoint(NSPoint(x: x, y: y))
+        return true
     }
     
     func showToast(_ message: String) {
@@ -1432,9 +1453,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         guard let window = notification.object as? NSWindow else { return }
         if window === editorWindow { rememberSize(of: window, key: Self.editorSizeKey) }
         if window === historyWindow { rememberSize(of: window, key: Self.historySizeKey) }
+        // Resizing from the top edge moves the top-left without moving the origin.
+        rememberPosition(of: window)
     }
     
-    /// Window sizes (not positions — windows open by the cursor) are kept across launches.
+    func windowDidMove(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        rememberPosition(of: window)
+    }
+    
+    /// For the Last Position setting. Recorded whatever the setting, so switching to it
+    /// picks up where the windows were.
+    private func rememberPosition(of window: NSWindow) {
+        guard window === editorWindow || window === historyWindow, window.isVisible,
+              !(window === editorWindow && editorViewModel.isPresenting) else { return }
+        UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: window.frame.minX, y: window.frame.maxY)),
+                                  forKey: Self.windowPositionKey)
+    }
+    
+    /// Window sizes are kept across launches; positions are kept by `windowDidMove`.
     private func rememberSize(of window: NSWindow?, key: String) {
         guard let window else { return }
         if window === editorWindow, editorViewModel.isPresenting { return }

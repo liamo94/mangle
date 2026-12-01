@@ -78,6 +78,23 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where the editor and History open when no Mangle window is already on screen.
+enum WindowPlacement: String, CaseIterable, Identifiable {
+    case cursor
+    case center
+    case lastPosition
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cursor: return "Under Cursor"
+        case .center: return "Center of Screen"
+        case .lastPosition: return "Last Position"
+        }
+    }
+}
+
 class SettingsManager: ObservableObject {
     static let shared = SettingsManager()
     
@@ -145,6 +162,11 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(doubleCopyOpensEditor, forKey: doubleCopyKey)
         }
     }
+    @Published var windowPlacement: WindowPlacement {
+        didSet {
+            UserDefaults.standard.set(windowPlacement.rawValue, forKey: windowPlacementKey)
+        }
+    }
     @Published var appearance: AppAppearance {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: appearanceKey)
@@ -196,6 +218,7 @@ class SettingsManager: ObservableObject {
     private let editorFontKey = "EditorFontName"
     private let useTabsKey = "UseTabs"
     private let doubleCopyKey = "DoubleCopyOpensEditor"
+    private let windowPlacementKey = "WindowPlacement"
     private let appearanceKey = "Appearance"
     private let darkThemeKey = "DarkTheme"
     private let lightThemeKey = "LightTheme"
@@ -252,6 +275,7 @@ class SettingsManager: ObservableObject {
         
         useTabs = UserDefaults.standard.bool(forKey: "UseTabs")
         doubleCopyOpensEditor = UserDefaults.standard.object(forKey: "DoubleCopyOpensEditor") as? Bool ?? true
+        windowPlacement = UserDefaults.standard.string(forKey: windowPlacementKey).flatMap(WindowPlacement.init(rawValue:)) ?? .cursor
         appearance = UserDefaults.standard.string(forKey: appearanceKey).flatMap(AppAppearance.init(rawValue:)) ?? .system
         darkTheme = UserDefaults.standard.string(forKey: "DarkTheme") ?? Self.defaultDarkTheme
         lightTheme = UserDefaults.standard.string(forKey: "LightTheme") ?? Self.defaultLightTheme
@@ -394,6 +418,7 @@ struct SettingsView: View {
     @State private var editorFont: EditorFont
     @State private var useTabs: Bool
     @State private var doubleCopyOpensEditor: Bool
+    @State private var windowPlacement: WindowPlacement
     @State private var appearance: AppAppearance
     @State private var darkTheme: String
     @State private var lightTheme: String
@@ -416,6 +441,7 @@ struct SettingsView: View {
         _editorFont = State(initialValue: settings.editorFont)
         _useTabs = State(initialValue: settings.useTabs)
         _doubleCopyOpensEditor = State(initialValue: settings.doubleCopyOpensEditor)
+        _windowPlacement = State(initialValue: settings.windowPlacement)
         _appearance = State(initialValue: settings.appearance)
         _darkTheme = State(initialValue: settings.darkTheme)
         _lightTheme = State(initialValue: settings.lightTheme)
@@ -479,6 +505,22 @@ struct SettingsView: View {
                             ))
                             .labelsHidden()
                         }
+                        
+                        Divider()
+                        
+                        HStack {
+                            Text("Windows Open")
+                            Spacer()
+                            Picker("", selection: $windowPlacement) {
+                                ForEach(WindowPlacement.allCases) { placement in
+                                    Text(placement.title).tag(placement)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 160)
+                            .id(colorScheme)
+                        }
+                        .help("Where the editor and History appear when opened. Center of Screen uses the display the pointer is on. Switching between the two always keeps the same spot.")
                         
                         Divider()
                         
@@ -662,6 +704,7 @@ struct SettingsView: View {
                     settings.editorFont = editorFont
                     settings.useTabs = useTabs
                     settings.doubleCopyOpensEditor = doubleCopyOpensEditor
+                    settings.windowPlacement = windowPlacement
                     settings.appearance = appearance
                     settings.darkTheme = darkTheme
                     settings.lightTheme = lightTheme
