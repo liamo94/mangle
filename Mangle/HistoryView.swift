@@ -564,13 +564,18 @@ struct SyntaxPreviewView: NSViewRepresentable {
         var appliedTheme: String?
         var appliedFont: NSFont?
         var rulerView: LineNumberRulerView?
-        
+        var editObserver: NSObjectProtocol?
+
         init() {
             if let h = SyntaxPreviewView.sharedHighlightr {
                 codeStorage = CodeAttributedString(highlightr: h)
             } else {
                 codeStorage = NSTextStorage()
             }
+        }
+
+        deinit {
+            if let editObserver { NotificationCenter.default.removeObserver(editObserver) }
         }
     }
     
@@ -613,6 +618,12 @@ struct SyntaxPreviewView: NSViewRepresentable {
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
         context.coordinator.rulerView = rulerView
+        // New text arrives in the default font and gets the editor's from the async highlight
+        // pass. Without a redraw then, the numbers kept the default font's line spacing,
+        // which drifted far from the text once the editor was zoomed.
+        context.coordinator.editObserver = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: textStorage, queue: nil
+        ) { [weak rulerView] _ in rulerView?.needsDisplay = true }
         return scrollView
     }
 
