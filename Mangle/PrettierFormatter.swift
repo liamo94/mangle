@@ -44,7 +44,8 @@ final class PrettierFormatter: @unchecked Sendable {
         Self.supportedLanguages.contains(language)
     }
     
-    func format(code: String, language: String, tabSize: Int) async throws -> String {
+    /// `useTabs` keeps a tab-indented document indented with tabs.
+    func format(code: String, language: String, tabSize: Int, useTabs: Bool = false) async throws -> String {
         guard let parser = prettierParser(for: language) else {
             throw PrettierError.unsupportedLanguage
         }
@@ -62,7 +63,7 @@ final class PrettierFormatter: @unchecked Sendable {
                     return
                 }
                 
-                let result = fn.call(withArguments: [code, parser, tabSize])
+                let result = fn.call(withArguments: [code, parser, tabSize, useTabs])
                 
                 // Wrapper returns { ok: string } or { err: string }
                 if let errMsg = result?.objectForKeyedSubscript("err")?.toString(),
@@ -111,7 +112,7 @@ final class PrettierFormatter: @unchecked Sendable {
         
         // Thin wrapper so we can pass arguments cleanly and catch errors.
         jsCtx.evaluateScript("""
-        function __fmt(code, parser, tabWidth) {
+        function __fmt(code, parser, tabWidth, useTabs) {
             try {
                 var plugins = [];
                 if (typeof prettierPlugins !== 'undefined') {
@@ -123,7 +124,7 @@ final class PrettierFormatter: @unchecked Sendable {
                     parser:     parser,
                     plugins:    plugins,
                     tabWidth:   tabWidth,
-                    useTabs:    false,
+                    useTabs:    !!useTabs,
                     printWidth: 80,
                     singleQuote: false,
                 });

@@ -14,8 +14,9 @@ struct MangleApp: App {
         }
         .commands {
             // ⌘, would otherwise open this empty placeholder scene, behind the floating editor.
+            // Pressed again with Settings in front, it closes it.
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { appDelegate.showSettings() }
+                Button("Settings…") { appDelegate.toggleSettings() }
                     .keyboardShortcut(",")
             }
         }
@@ -44,6 +45,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// The app that was frontmost when the editor/history opened — Save & Paste returns to it,
     /// and so does focus when the last Mangle window hides.
     private var previousApp: NSRunningApplication?
+    /// The last other app to come to the front. Opening Mangle from Spotlight or Raycast
+    /// activates it before it shows anything, so by then it's frontmost itself.
+    private var lastOtherApp: NSRunningApplication?
     /// Keeps the editor's title in step with what it's showing.
     private var titleObserver: AnyCancellable?
     /// What's on disk for each document (nil = no file), so unchanged drafts aren't rewritten
@@ -150,12 +154,32 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Create menu bar icon
         setupMenuBar()
         
-        // History's keys (see `HistoryView.handleKey`).
+        // Window keys (⌃⌘ arrows, ⌃⌘= / ⌃⌘−) in the editor and History, then History's own
+        // keys (see `HistoryView.handleKey`).
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.historyWindow, event.window === window,
-                  let handler = self.historyKeyHandler else { return event }
+            guard let self, let window = event.window,
+                  window === self.editorWindow || window === self.historyWindow else { return event }
+            if let arrangement = WindowArrangement.forKey(event) {
+                self.arrange(window, arrangement, held: event.isARepeat)
+                return nil
+            }
+            guard window === self.historyWindow, let handler = self.historyKeyHandler else { return event }
             return handler(event)
         }
+        
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app != NSRunningApplication.current else { return }
+            self.lastOtherApp = app
+            if SettingsManager.shared.clickAway == .stayBehind { self.dropBehind(app) }
+        }
+        
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appDidBecomeActive),
+            name: NSApplication.didBecomeActiveNotification, object: nil
+        )
         
         // Hide editor/history when user switches to another app
         NotificationCenter.default.addObserver(
@@ -175,6 +199,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Hide dock icon for a cleaner utility app experience
         NSApp.setActivationPolicy(.accessory)
         
+    }
+    
+    /// Opening Mangle while it's already running (Spotlight, Raycast, Finder) shows the
+    /// scratch pad, since there's no Dock icon or window for macOS to bring back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // `showScratch` hides a scratch pad that's already in front; opening the app shouldn't.
+        if !(editorWindow?.isKeyWindow == true && editorViewModel.isScratch) { showScratch() }
+        return false
     }
     
     func applicationWillTerminate(_ notification: Notification) {
@@ -451,20 +483,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         window.setFrame(frame, display: true, animate: true)
     }
     
-    /// Grows (+1) or shrinks (-1) the editor by a tenth around its centre, kept on screen.
-    /// Steps double and skip the animation while the key is held.
-    func resizeEditor(by direction: CGFloat, held: Bool) {
-        guard let window = editorWindow, !window.styleMask.contains(.fullScreen), !isEnteringFullScreen else { return }
-        let screen = (window.screen ?? screenAtCursor()).visibleFrame
-        let scale = 1 + direction * (held ? 0.2 : 0.1)
-        let old = window.frame
-        let size = NSSize(width: min(max(old.width * scale, 400), screen.width).rounded(),
-                          height: min(max(old.height * scale, 300), screen.height).rounded())
-        var frame = NSRect(x: old.midX - size.width / 2, y: old.midY - size.height / 2, width: size.width, height: size.height)
-        frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width).rounded()
-        frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height).rounded()
-        window.setFrame(frame, display: true, animate: !held)
-        rememberSize(of: window, key: Self.editorSizeKey)
+    // MARK: - Arranging windows from the keyboard
+    
+    /// Moves or sizes the editor or History (see `WindowArrangement`). Nudges snap so a held
+    /// key keeps up; sizes and places animate, except while a key is held.
+    func arrange(_ window: NSWindow, _ arrangement: WindowArrangement, held: Bool = false) {
+        guard window === editorWindow || window === historyWindow, window.isVisible,
+              !window.styleMask.contains(.fullScreen), !(window === editorWindow && isEnteringFullScreen) else { return }
+        let isHistory = window === historyWindow
+        let area = (window.screen ?? screenAtCursor()).visibleFrame
+        let minSize = NSSize(width: max(window.minSize.width, isHistory ? 600 : 400),
+                             height: max(window.minSize.height, isHistory ? 400 : 300))
+        let current = window.frame
+        let frame: NSRect
+        switch arrangement {
+        case .nudge(let dx, let dy):
+            frame = WindowGeometry.nudged(current, dx: dx, dy: dy, areas: NSScreen.screens.map(\.visibleFrame))
+        case .step(let direction):
+            frame = WindowGeometry.stepped(current, direction: direction, held: held, minSize: minSize, in: area)
+        case .size(let size):
+            frame = WindowGeometry.sized(current, to: size, history: isHistory, minSize: minSize, in: area)
+        case .place(let place):
+            frame = WindowGeometry.placed(current, at: place, in: area)
+        }
+        guard frame != current else { return }
+        let animate: Bool
+        if case .nudge = arrangement { animate = false } else { animate = !held }
+        window.setFrame(frame, display: true, animate: animate)
+        rememberSize(of: window, key: isHistory ? Self.historySizeKey : Self.editorSizeKey)
     }
     
     private func endPresentation(animate: Bool) {
@@ -542,10 +588,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         clipboardChangeCountOnHide = NSPasteboard.general.changeCount
         rememberSize(of: editorWindow, key: Self.editorSizeKey)
         rememberSize(of: historyWindow, key: Self.historySizeKey)
-        // While presenting, clicking another app (to run a demo) mustn't hide the editor.
-        if !editorViewModel.isPresenting { editorWindow?.orderOut(nil) }
-        historyWindow?.orderOut(nil)
+        // The When Clicking Away setting can keep both up; while presenting, clicking another
+        // app (to run a demo) mustn't hide the editor either.
+        if SettingsManager.shared.clickAway == .hide {
+            if !editorViewModel.isPresenting { editorWindow?.orderOut(nil) }
+            historyWindow?.orderOut(nil)
+        }
         saveDraft()
+    }
+    
+    /// Back to floating after Stay Behind dropped the windows to the normal level. Clicking
+    /// back into a window that stayed up makes the app just left the one Save & Paste returns to.
+    @objc func appDidBecomeActive() {
+        guard SettingsManager.shared.clickAway != .hide else { return }
+        if let app = lastOtherApp, !app.isTerminated { previousApp = app }
+        if !editorViewModel.isPresenting { editorWindow?.level = .floating }
+        historyWindow?.level = .floating
+    }
+    
+    /// Stay Behind: the editor and History drop to the normal level, just behind the top window
+    /// of the app that was clicked, where an ordinary window would be left.
+    private func dropBehind(_ app: NSRunningApplication) {
+        let windows = [editorWindow, historyWindow].compactMap { $0 }.filter(\.isVisible)
+        guard !windows.isEmpty else { return }
+        // Front to back; window numbers, owners and layers need no screen-recording access.
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let front = info.first {
+            ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
+        }?[kCGWindowNumber as String] as? Int
+        for window in windows {
+            window.level = .normal
+            if let front { window.order(.below, relativeTo: front) }
+        }
     }
     
     // MARK: - ⌘C ⌘C trigger
@@ -631,6 +705,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     private func rememberFrontmostApp() {
         if let app = NSWorkspace.shared.frontmostApplication, app != NSRunningApplication.current {
             previousApp = app
+        } else if let app = lastOtherApp {
+            previousApp = app
         }
     }
     
@@ -657,6 +733,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     
     @objc func clearHistory() {
         historyManager.clearHistory()
+    }
+    
+    /// ⌘,: opens Settings, or closes it (dropping unsaved changes, like Cancel) when it's
+    /// already in front — a sheet over it, like Clear History's confirmation, counts too.
+    func toggleSettings() {
+        if let window = settingsWindow, window.isVisible,
+           NSApp.keyWindow === window || NSApp.keyWindow?.sheetParent === window {
+            window.close()
+            returnFocusIfIdle()
+        } else {
+            showSettings()
+        }
     }
     
     @objc func showSettings() {
@@ -951,9 +1039,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             }
             return
         }
-        // Still on screen behind another app (presentation mode): just bring it forward,
-        // rather than replacing what's being presented.
-        if let window = editorWindow, window.isVisible {
+        // On screen but not key: behind another app while presenting, or behind one of Mangle's
+        // own panels (the shortcuts popover). Just bring it forward, rather than replacing what's
+        // there. (A window the When Clicking Away setting kept up behind another app picks up
+        // the new selection, as a hidden one would.)
+        if let window = editorWindow, window.isVisible,
+           vm.isPresenting || NSWorkspace.shared.frontmostApplication == NSRunningApplication.current {
             presentEditorWindow(replacing: window.frame)
             return
         }
@@ -1004,10 +1095,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         let savedItems = snapshotPasteboard()
         
         let src = CGEventSource(stateID: .hidSystemState)
-        let dn = CGEvent(keyboardEventSource: src, virtualKey: 0x08, keyDown: true)
+        let cKey = KeyboardLayout.keyCode(for: "c", fallback: 0x08)
+        let dn = CGEvent(keyboardEventSource: src, virtualKey: cKey, keyDown: true)
         dn?.flags = .maskCommand
         dn?.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventTag)
-        let up = CGEvent(keyboardEventSource: src, virtualKey: 0x08, keyDown: false)
+        let up = CGEvent(keyboardEventSource: src, virtualKey: cKey, keyDown: false)
         up?.flags = .maskCommand
         up?.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventTag)
         dn?.post(tap: .cghidEventTap)
@@ -1131,8 +1223,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             self?.togglePresentation()
         }, onTogglePresentationFullScreen: { [weak self] in
             self?.togglePresentationFullScreen()
-        }, onResizeWindow: { [weak self] direction, held in
-            self?.resizeEditor(by: direction, held: held)
+        }, onArrangeWindow: { [weak self] arrangement in
+            guard let self, let window = self.editorWindow else { return }
+            self.arrange(window, arrangement)
         }, onShowHistory: { [weak self] in
             self?.showHistory()
         }, onShowSettings: { [weak self] in
@@ -1197,9 +1290,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             if NSWorkspace.shared.frontmostApplication == target {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                     let src = CGEventSource(stateID: .hidSystemState)
-                    let down = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: true)
+                    let vKey = KeyboardLayout.keyCode(for: "v", fallback: 0x09)
+                    let down = CGEvent(keyboardEventSource: src, virtualKey: vKey, keyDown: true)
                     down?.flags = .maskCommand
-                    let up = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: false)
+                    let up = CGEvent(keyboardEventSource: src, virtualKey: vKey, keyDown: false)
                     up?.flags = .maskCommand
                     down?.post(tap: .cghidEventTap)
                     up?.post(tap: .cghidEventTap)
@@ -1298,6 +1392,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         return true
     }
     
+    /// The toast on screen, so a new one replaces it rather than stacking on top.
+    private var toastPanel: NSPanel?
+    
     func showToast(_ message: String) {
         // Always defer to next run loop so we never trigger NSPanel constraint
         // loops when called from inside a SwiftUI layout pass or button action.
@@ -1328,6 +1425,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             backing: .buffered,
             defer: false
         )
+        panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -1390,20 +1488,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
         panel.setFrameOrigin(NSPoint(x: x, y: y))
         
-        panel.alphaValue = 0
+        // A toast already up gives way at once, so quick repeats (held keys, back-to-back
+        // actions) show the latest message instead of a pile of overlapping ones.
+        let replacing = toastPanel != nil
+        toastPanel?.close()
+        toastPanel = panel
+        panel.alphaValue = replacing ? 1 : 0
         panel.orderFront(nil)
         
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.2
-            panel.animator().alphaValue = 1
+        if !replacing {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.2
+                panel.animator().alphaValue = 1
+            }
         }
         
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak panel] in
+            guard let panel, panel === self?.toastPanel else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.3
                 panel.animator().alphaValue = 0
-            }, completionHandler: {
+            }, completionHandler: { [weak self] in
                 panel.close()
+                if self?.toastPanel === panel { self?.toastPanel = nil }
             })
         }
     }

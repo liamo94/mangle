@@ -352,7 +352,7 @@ struct EditorView: View {
     var onNewScratch: () -> Void = {}
     var onTogglePresentation: () -> Void = {}
     var onTogglePresentationFullScreen: () -> Void = {}
-    var onResizeWindow: (_ direction: CGFloat, _ held: Bool) -> Void = { _, _ in }
+    var onArrangeWindow: (WindowArrangement) -> Void = { _ in }
     var onShowHistory: () -> Void = {}
     var onShowSettings: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme
@@ -580,6 +580,9 @@ struct EditorView: View {
                 }
                 // The palette keeps focus in its search field; drive its list from here.
                 if showPalette {
+                    // ⌃⌘ arrows and ⌃⌘= / ⌃⌘− move and size the window from anywhere (the app
+                    // delegate handles them), the palette included.
+                    if WindowArrangement.forKey(event) != nil { return event }
                     let key = event.charactersIgnoringModifiers?.lowercased()
                     // The shortcuts that open the palette close it again.
                     if (mods == .command && key == "k") || (mods == [.command, .shift] && key == "p") {
@@ -671,12 +674,6 @@ struct EditorView: View {
                 if mods == .command, key == "t" { showTransformMenu(); return nil }
                 if mods == [.command, .option], key == "p" { onTogglePresentation(); return nil }
                 if mods == [.command, .control], key == "f", viewModel.isPresenting { onTogglePresentationFullScreen(); return nil }
-                // ⌥⌘= / ⌥⌘− resize the window, by key code since ⌥ changes the typed character.
-                if mods == [.command, .option], event.keyCode == 24 || event.keyCode == 27 {
-                    onResizeWindow(event.keyCode == 24 ? 1 : -1, event.isARepeat)
-                    return nil
-                }
-                
                 if !editingFieldFocused {
                     if mods == .command, key == "e" { useSelectionForFind(); return nil }
                     if mods == .command, key == "/" { toggleComment(); return nil }
@@ -686,6 +683,11 @@ struct EditorView: View {
                     if mods == [.control, .command], key == "g" { mtv?.selectAllOccurrences(); return nil }
                     if mods == .option, event.keyCode == 6 { settings.wordWrap.toggle(); return nil } // ⌥Z
                     if mods == [.command, .option, .shift], key == "c" { copyJSONPath(); return nil }
+                    // ⌥⌘↑ / ⌥⌘↓: another caret on the line above or below.
+                    if mods == [.command, .option], event.keyCode == 126 || event.keyCode == 125 {
+                        mtv?.addCaret(above: event.keyCode == 126)
+                        return nil
+                    }
                     // Folding: ⌥⌘← / ⌥⌘→ at the caret, with ⇧ for everything.
                     if event.keyCode == 123 || event.keyCode == 124 {
                         let fold = event.keyCode == 123
@@ -1360,80 +1362,116 @@ struct EditorView: View {
 
     // MARK: - Line Operations
 
-    private func lineExtents(in tv: NSTextView) -> (lineStart: Int, lineEnd: Int, contentsEnd: Int, colOffset: Int) {
+    /// The whole lines the selection covers, each with its line ending (the last may have
+    /// none, at the end of the document). A selection that ends at the very start of a line,
+    /// as one made by dragging down the gutter does, leaves that line out.
+    private func selectedLines(in tv: NSTextView) -> NSRange {
         let text = tv.string as NSString
-        let sel = tv.selectedRange()
-        var ls = 0, le = 0, ce = 0
-        text.getLineStart(&ls, end: &le, contentsEnd: &ce, for: sel)
-        return (ls, le, ce, sel.location - ls)
+        var sel = tv.selectedRange()
+        if sel.length > 0, [10, 13].contains(text.character(at: NSMaxRange(sel) - 1)) { sel.length -= 1 }
+        var start = 0, end = 0
+        text.getLineStart(&start, end: &end, contentsEnd: nil, for: sel)
+        return NSRange(location: start, length: end - start)
     }
     
+    /// `lines` split into its text and its final line ending.
+    private func splitEnding(_ lines: NSRange, in text: NSString) -> (content: NSRange, ending: NSRange) {
+        guard lines.length > 0 else { return (lines, NSRange(location: lines.location, length: 0)) }
+        var contentsEnd = 0
+        text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: NSMaxRange(lines) - 1, length: 0))
+        return (NSRange(location: lines.location, length: contentsEnd - lines.location),
+                NSRange(location: contentsEnd, length: NSMaxRange(lines) - contentsEnd))
+    }
+    
+    /// Replaces `range` as one named undo step, then selects `selection` (clamped).
+    private func replaceLines(_ range: NSRange, with replacement: String, select selection: NSRange, in tv: NSTextView, action: String) {
+        (tv as? MangleTextView)?.collapseMultipleSelections()
+        guard tv.shouldChangeText(in: range, replacementString: replacement) else { return }
+        tv.replaceCharacters(in: range, with: replacement)
+        tv.didChangeText()
+        tv.undoManager?.setActionName(action)
+        let length = (tv.string as NSString).length
+        let location = min(max(selection.location, 0), length)
+        let selected = NSRange(location: location, length: min(selection.length, length - location))
+        tv.setSelectedRange(selected)
+        tv.scrollRangeToVisible(selected)
+    }
+    
+    /// ⇧⌘D: copies the selected lines below themselves and moves the selection onto the copy.
     private func duplicateLine(in tv: NSTextView) {
         let text = tv.string as NSString
-        let (ls, le, ce, col) = lineExtents(in: tv)
-        let lineText = text.substring(with: NSRange(location: ls, length: ce - ls))
-        // Reuse the line's own ending (CRLF stays CRLF). The last line may have none, so the
-        // break goes before the copy instead of after it.
-        let ending = text.substring(with: NSRange(location: ce, length: le - ce))
-        let insertion = ending.isEmpty ? "\n" + lineText : lineText + ending
-        let insertRange = NSRange(location: le, length: 0)
-        if tv.shouldChangeText(in: insertRange, replacementString: insertion) {
-            tv.replaceCharacters(in: insertRange, with: insertion)
-            tv.didChangeText()
-            let copyStart = ending.isEmpty ? le + 1 : le
-            let newPos = min(copyStart + col, (tv.string as NSString).length)
-            tv.setSelectedRange(NSRange(location: newPos, length: 0))
+        let lines = selectedLines(in: tv)
+        let (content, ending) = splitEnding(lines, in: text)
+        let block = text.substring(with: lines)
+        let sel = tv.selectedRange()
+        if ending.length > 0 {
+            replaceLines(NSRange(location: NSMaxRange(lines), length: 0), with: block,
+                         select: NSRange(location: sel.location + lines.length, length: sel.length), in: tv, action: "Duplicate Line")
+        } else {
+            // The last line has no ending of its own, so the copy goes after one like the document's.
+            let lineBreak = Self.lineBreak(in: text)
+            let insertion = lineBreak + text.substring(with: content)
+            let shift = content.length + (lineBreak as NSString).length
+            replaceLines(NSRange(location: NSMaxRange(lines), length: 0), with: insertion,
+                         select: NSRange(location: sel.location + shift, length: sel.length), in: tv, action: "Duplicate Line")
         }
     }
     
+    /// ⇧⌘K: deletes the selected lines, keeping the caret's column on the line that moves up.
     private func deleteLine(in tv: NSTextView) {
-        let (ls, le, _, _) = lineExtents(in: tv)
-        let deleteRange = NSRange(location: ls, length: le - ls)
-        if tv.shouldChangeText(in: deleteRange, replacementString: "") {
-            tv.replaceCharacters(in: deleteRange, with: "")
-            tv.didChangeText()
-            tv.setSelectedRange(NSRange(location: min(ls, (tv.string as NSString).length), length: 0))
+        let text = tv.string as NSString
+        var lines = selectedLines(in: tv)
+        let column = tv.selectedRange().location - lines.location
+        // The last line takes the break before it too, rather than leaving an empty line behind.
+        if splitEnding(lines, in: text).ending.length == 0, lines.location > 0 {
+            let previous = splitEnding(text.lineRange(for: NSRange(location: lines.location - 1, length: 0)), in: text)
+            lines = NSRange(location: previous.ending.location, length: NSMaxRange(lines) - previous.ending.location)
         }
+        let after = text.replacingCharacters(in: lines, with: "") as NSString
+        var lineStart = 0, contentsEnd = 0
+        after.getLineStart(&lineStart, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: min(lines.location, after.length), length: 0))
+        replaceLines(lines, with: "", select: NSRange(location: min(lineStart + column, contentsEnd), length: 0), in: tv, action: "Delete Line")
     }
     
     private func selectLine(in tv: NSTextView) {
-        let (ls, _, ce, _) = lineExtents(in: tv)
-        tv.setSelectedRange(NSRange(location: ls, length: ce - ls))
+        let lines = selectedLines(in: tv)
+        tv.setSelectedRange(splitEnding(lines, in: tv.string as NSString).content)
     }
     
+    /// ⌥↑ / ⌥↓: swaps the selected lines with the line above or below, keeping the selection
+    /// on them. Line endings stay where they were rather than "\n" going in, so CRLF
+    /// documents stay CRLF.
     private func moveLine(in tv: NSTextView, up: Bool) {
         let text = tv.string as NSString
-        let (ls, le, ce, col) = lineExtents(in: tv)
-        let currentLine = text.substring(with: NSRange(location: ls, length: ce - ls))
-        let currentHasNewline = le > ce
-        
+        let lines = selectedLines(in: tv)
+        let upper: NSRange, lower: NSRange
         if up {
-            guard ls > 0 else { return }
-            var pls = 0, ple = 0, pce = 0
-            text.getLineStart(&pls, end: &ple, contentsEnd: &pce, for: NSRange(location: ls - 1, length: 0))
-            let prevLine = text.substring(with: NSRange(location: pls, length: pce - pls))
-            let replacement = currentLine + "\n" + prevLine + (currentHasNewline ? "\n" : "")
-            let swapRange = NSRange(location: pls, length: le - pls)
-            if tv.shouldChangeText(in: swapRange, replacementString: replacement) {
-                tv.replaceCharacters(in: swapRange, with: replacement)
-                tv.didChangeText()
-                tv.setSelectedRange(NSRange(location: min(pls + col, (tv.string as NSString).length), length: 0))
-            }
+            guard lines.location > 0 else { return }
+            upper = text.lineRange(for: NSRange(location: lines.location - 1, length: 0))
+            lower = lines
         } else {
-            guard le < text.length else { return }
-            var nls = 0, nle = 0, nce = 0
-            text.getLineStart(&nls, end: &nle, contentsEnd: &nce, for: NSRange(location: le, length: 0))
-            let nextLine = text.substring(with: NSRange(location: nls, length: nce - nls))
-            let nextHasNewline = nle > nce
-            let replacement = nextLine + "\n" + currentLine + (nextHasNewline ? "\n" : "")
-            let swapRange = NSRange(location: ls, length: nle - ls)
-            if tv.shouldChangeText(in: swapRange, replacementString: replacement) {
-                tv.replaceCharacters(in: swapRange, with: replacement)
-                tv.didChangeText()
-                let newLineStart = ls + (nextLine as NSString).length + 1
-                tv.setSelectedRange(NSRange(location: min(newLineStart + col, (tv.string as NSString).length), length: 0))
-            }
+            // At the end there's still a line below when the last one ends with a break (an empty one).
+            guard NSMaxRange(lines) < text.length || splitEnding(lines, in: text).ending.length > 0 else { return }
+            upper = lines
+            lower = text.lineRange(for: NSRange(location: NSMaxRange(lines), length: 0))
         }
+        let (upperText, upperEnding) = splitEnding(upper, in: text)
+        let (lowerText, lowerEnding) = splitEnding(lower, in: text)
+        // The upper segment always has an ending, since the lower one follows it.
+        let swapped = text.substring(with: lowerText) + text.substring(with: upperEnding)
+            + text.substring(with: upperText) + text.substring(with: lowerEnding)
+        let sel = tv.selectedRange()
+        let shift = up ? -upper.length : lowerText.length + upperEnding.length
+        replaceLines(NSRange(location: upper.location, length: NSMaxRange(lower) - upper.location), with: swapped,
+                     select: NSRange(location: sel.location + shift, length: sel.length), in: tv, action: up ? "Move Line Up" : "Move Line Down")
+    }
+    
+    /// The document's first line break, for text added where there isn't one to copy.
+    private static func lineBreak(in text: NSString) -> String {
+        let found = text.rangeOfCharacter(from: .newlines)
+        guard found.location != NSNotFound else { return "\n" }
+        if text.character(at: found.location) == 13, found.location + 1 < text.length, text.character(at: found.location + 1) == 10 { return "\r\n" }
+        return text.substring(with: NSRange(location: found.location, length: 1))
     }
     
     private func toggleMatchCase() {
@@ -1588,9 +1626,13 @@ struct EditorView: View {
     // MARK: - Command Palette
     
     private var paletteResults: [CommandPaletteResult] {
-        CommandPaletteResults.filter(allCommands, query: paletteQuery,
-                                     document: (textView?.string ?? viewModel.text) as NSString,
-                                     goToLine: goToLine)
+        let results = CommandPaletteResults.filter(allCommands, query: paletteQuery,
+                                                   document: (textView?.string ?? viewModel.text) as NSString,
+                                                   goToLine: goToLine)
+        // "size 60", "size large": the size typed straight in, ahead of everything else.
+        guard let size = WindowSize.typed(paletteQuery) else { return results }
+        let typed = EditorCommand(title: "Window Size: \(size.title)", section: "Window") { onArrangeWindow(.size(size)) }
+        return [CommandPaletteResult(command: typed)] + results.filter { $0.id != typed.id }
     }
     
     private func openPalette(query: String = "") {
@@ -1715,6 +1757,8 @@ struct EditorView: View {
             EditorCommand(title: "Select Line", section: "Selection", shortcut: "⌘L") { if let tv = textView { selectLine(in: tv) } },
             EditorCommand(title: "Expand Selection", section: "Selection", shortcut: "⌥⇧↑") { if let tv = textView { expandSelection(in: tv) } },
             EditorCommand(title: "Shrink Selection", section: "Selection", shortcut: "⌥⇧↓") { if let tv = textView { shrinkSelection(in: tv) } },
+            EditorCommand(title: "Add Cursor Above", section: "Selection", shortcut: "⌥⌘↑", keywords: ["caret", "multiple"]) { mtv?.addCaret(above: true) },
+            EditorCommand(title: "Add Cursor Below", section: "Selection", shortcut: "⌥⌘↓", keywords: ["caret", "multiple"]) { mtv?.addCaret(above: false) },
             EditorCommand(title: "Duplicate Line", section: "Edit", shortcut: "⇧⌘D") { if let tv = textView { duplicateLine(in: tv) } },
             EditorCommand(title: "Delete Line", section: "Edit", shortcut: "⇧⌘K") { if let tv = textView { deleteLine(in: tv) } },
             EditorCommand(title: "Move Line Up", section: "Edit", shortcut: "⌥↑") { if let tv = textView { moveLine(in: tv, up: true) } },
@@ -1724,10 +1768,9 @@ struct EditorView: View {
             EditorCommand(title: "Zoom In", section: "View", shortcut: "⌘=") { zoom(by: 1) },
             EditorCommand(title: "Zoom Out", section: "View", shortcut: "⌘−") { zoom(by: -1) },
             EditorCommand(title: "Reset Zoom", section: "View", shortcut: "⌘0", run: resetZoom),
-            EditorCommand(title: "Increase Window Size", section: "View", shortcut: "⌥⌘=") { onResizeWindow(1, false) },
-            EditorCommand(title: "Decrease Window Size", section: "View", shortcut: "⌥⌘−") { onResizeWindow(-1, false) },
         ]
         commands += presentationCommands
+        commands += windowCommands
         commands += OpenIn.installed.map { app, url in
             EditorCommand(title: "Open in: \(app.name)", section: "File") {
                 OpenIn.open(viewModel.text, language: viewModel.currentLanguage, in: app, at: url)
@@ -1850,6 +1893,46 @@ struct EditorView: View {
             t("Convert to CR", "Line Endings", scope: .document, TextTransforms.toCR),
         ]))
         return sections
+    }
+    
+    /// Moving and sizing the window (as ⌃⌘ and the arrows, ⌃⌘= and ⌃⌘− do), and the two
+    /// window settings.
+    private var windowCommands: [EditorCommand] {
+        let resize = ["resize", "window size"]
+        var commands = [
+            EditorCommand(title: "Make Window Bigger", section: "Window", shortcut: "⌃⌘=", key: "View/Increase Window Size",
+                          keywords: resize + ["grow", "enlarge", "increase"]) { onArrangeWindow(.step(1)) },
+            EditorCommand(title: "Make Window Smaller", section: "Window", shortcut: "⌃⌘−", key: "View/Decrease Window Size",
+                          keywords: resize + ["shrink", "reduce", "decrease"]) { onArrangeWindow(.step(-1)) },
+        ]
+        let nudges: [(name: String, arrow: String, dx: CGFloat, dy: CGFloat)] = [
+            ("Left", "←", -1, 0), ("Right", "→", 1, 0), ("Up", "↑", 0, 1), ("Down", "↓", 0, -1),
+        ]
+        commands += nudges.map { nudge in
+            EditorCommand(title: "Move Window \(nudge.name)", section: "Window", shortcut: "⌃⌘\(nudge.arrow)", keywords: ["nudge"]) {
+                onArrangeWindow(.nudge(dx: nudge.dx * WindowArrangement.nudge, dy: nudge.dy * WindowArrangement.nudge))
+            }
+        }
+        commands += WindowPlace.allCases.map { place in
+            EditorCommand(title: "Move Window: \(place.title)", section: "Window", keywords: ["snap", "position", "corner", "edge", "centre"]) {
+                onArrangeWindow(.place(place))
+            }
+        }
+        let sizes = WindowSizePreset.allCases.map(WindowSize.preset) + WindowSize.shares.map(WindowSize.share)
+        commands += sizes.map { size in
+            EditorCommand(title: "Window Size: \(size.title)", section: "Window", keywords: resize + ["maximize", "maximise", "zoom"]) {
+                onArrangeWindow(.size(size))
+            }
+        }
+        commands += WindowPlacement.allCases.map { placement in
+            EditorCommand(title: "Windows Open: \(placement.title)", section: "Window", isCurrent: settings.windowPlacement == placement,
+                          keywords: ["position", "placement", "where"]) { settings.windowPlacement = placement }
+        }
+        commands += ClickAwayBehavior.allCases.map { behavior in
+            EditorCommand(title: "When Clicking Away: \(behavior.title)", section: "Window", isCurrent: settings.clickAway == behavior,
+                          keywords: ["pin", "keep open", "always on top", "float", "stay"]) { settings.clickAway = behavior }
+        }
+        return commands
     }
     
     /// Presentation mode's commands. The two preferences work any time; the rest need a
@@ -2084,11 +2167,12 @@ struct EditorView: View {
         let lang = viewModel.currentLanguage
         let code = viewModel.text
         let tabSize = documentIndentWidth
+        let useTabs = documentIndentation == .tabs
         
         Task {
             do {
                 let formatted = try await PrettierFormatter.shared.format(
-                    code: code, language: lang, tabSize: tabSize)
+                    code: code, language: lang, tabSize: tabSize, useTabs: useTabs)
                 await MainActor.run {
                     // Formatting is async; if the user kept typing meanwhile, applying the result
                     // would silently discard those edits.
@@ -2370,6 +2454,8 @@ final class MangleTextView: NSTextView {
         setSelectedRange(NSRange(location: primary, length: 0))
         isUpdatingMultiSelection = false
         extraCarets = Array(unique.dropLast())
+        // Typing moved the carets, so the next ⌥⌘↑ / ⌥⌘↓ aims from where they are now.
+        caretColumnGoal = nil
         needsDisplay = true
     }
     
@@ -2378,6 +2464,7 @@ final class MangleTextView: NSTextView {
         guard hasMultipleSelections else { return }
         let primary = selectedRanges.last?.rangeValue ?? selectedRange()
         extraCarets = []
+        caretColumnGoal = nil
         setSelectedRange(primary)
         needsDisplay = true
     }
@@ -2393,6 +2480,7 @@ final class MangleTextView: NSTextView {
         }
         if !isUpdatingMultiSelection && !extraCarets.isEmpty {
             extraCarets = []
+            caretColumnGoal = nil
             needsDisplay = true
         }
         // Repaint just the old and new current-line bands.
@@ -2443,6 +2531,46 @@ final class MangleTextView: NSTextView {
         isUpdatingMultiSelection = false
         lastAddedOccurrence = next
         scrollRangeToVisible(next)
+    }
+    
+    /// The column ⌥⌘↑ / ⌥⌘↓ aim for, kept while carets are added so a short line in between
+    /// doesn't pull the rest in.
+    private var caretColumnGoal: Int?
+    
+    /// ⌥⌘↑ / ⌥⌘↓: another caret on the line above the topmost caret, or below the bottommost,
+    /// at the same column (or the line's end, when it's shorter).
+    func addCaret(above: Bool) {
+        let text = string as NSString
+        let carets: [Int]
+        if !extraCarets.isEmpty {
+            carets = extraCarets + [selectedRange().location]
+        } else {
+            // A fresh set of carets: from ⌘D's selections, or the one caret.
+            carets = selectedRanges.count > 1 ? selectedRanges.map { NSMaxRange($0.rangeValue) } : [selectedRange().location]
+            caretColumnGoal = nil
+        }
+        guard let anchor = above ? carets.min() : carets.max() else { return }
+        var lineStart = 0, lineEnd = 0
+        text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: nil, for: NSRange(location: anchor, length: 0))
+        // In characters, so an emoji before the caret counts as one column, as it looks.
+        let goal = caretColumnGoal ?? text.substring(with: NSRange(location: lineStart, length: anchor - lineStart)).count
+        let targetLine: NSRange
+        if above {
+            guard lineStart > 0 else { NSSound.beep(); return }
+            targetLine = text.lineRange(for: NSRange(location: lineStart - 1, length: 0))
+        } else {
+            // The last line has a line below only when it ends with a break.
+            guard lineEnd > lineStart, [10, 13].contains(text.character(at: lineEnd - 1)) else { NSSound.beep(); return }
+            targetLine = text.lineRange(for: NSRange(location: lineEnd, length: 0))
+        }
+        var contentsEnd = 0
+        text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: targetLine.location, length: 0))
+        let lineText = text.substring(with: NSRange(location: targetLine.location, length: contentsEnd - targetLine.location))
+        let location = targetLine.location + (String(lineText.prefix(goal)) as NSString).length
+        guard !carets.contains(location) else { caretColumnGoal = goal; return }
+        setCarets(carets + [location])
+        caretColumnGoal = goal
+        scrollRangeToVisible(NSRange(location: location, length: 0))
     }
     
     /// Selects every occurrence of the selection (or of the word at the caret).
@@ -3888,6 +4016,9 @@ struct CustomTextEditor: NSViewRepresentable {
             updateCursor(in: textView)
         }
         
+        /// The caret's last column and where it was, valid while the text is unchanged.
+        private var columnCache: (version: Int, lineStart: Int, location: Int, column: Int)?
+        
         private func updateCursor(in textView: NSTextView) {
             let nsText = textView.string as NSString
             let loc = min(textView.selectedRange().location, nsText.length)
@@ -3897,7 +4028,18 @@ struct CustomTextEditor: NSViewRepresentable {
             var lineStart = 0
             nsText.getLineStart(&lineStart, end: nil, contentsEnd: nil, for: NSRange(location: loc, length: 0))
             // Count characters (grapheme clusters), not UTF-16 units, so an emoji is one column.
-            let col = nsText.substring(with: NSRange(location: lineStart, length: loc - lineStart)).count + 1
+            // Moving along the same line counts only the distance moved, so arrowing through a
+            // long minified line doesn't recount it from the start on every step.
+            let version = (textView as? MangleTextView)?.textVersion
+            let col: Int
+            if let cached = columnCache, let version, cached.version == version, cached.lineStart == lineStart {
+                col = loc >= cached.location
+                    ? cached.column + nsText.substring(with: NSRange(location: cached.location, length: loc - cached.location)).count
+                    : cached.column - nsText.substring(with: NSRange(location: loc, length: cached.location - loc)).count
+            } else {
+                col = nsText.substring(with: NSRange(location: lineStart, length: loc - lineStart)).count + 1
+            }
+            columnCache = version.map { (version: $0, lineStart: lineStart, location: loc, column: col) }
             
             if rulerView?.activeLine != lineNum {
                 rulerView?.activeLine = lineNum
@@ -4406,6 +4548,8 @@ private struct ShortcutsPopover: View {
             ("⌃ ⌘ G",      "Select all occurrences"),
             ("⌥ ⇧ ↑",      "Expand selection"),
             ("⌥ ⇧ ↓",      "Shrink selection"),
+            ("⌥ ⌘ ↑",      "Add cursor above"),
+            ("⌥ ⌘ ↓",      "Add cursor below"),
         ]),
         ("Find & Navigate", [
             ("⌘ F",        "Find & replace"),
@@ -4418,10 +4562,15 @@ private struct ShortcutsPopover: View {
             ("⌘ =",        "Increase font size"),
             ("⌘ −",        "Decrease font size"),
             ("⌘ 0",        "Reset font size"),
-            ("⌥ ⌘ =",      "Increase window size"),
-            ("⌥ ⌘ −",      "Decrease window size"),
             ("⌥ Z",        "Toggle word wrap"),
             ("⌥ ⌘ P",      "Presentation mode"),
+        ]),
+        ("Window", [
+            ("⌃ ⌘ ← → ↑ ↓", "Move window"),
+            ("⌃ ⇧ ⌘ ←",    "Move window further"),
+            ("⌃ ⌘ =",      "Make window bigger"),
+            ("⌃ ⌘ −",      "Make window smaller"),
+            ("⌘ K  size 60", "Window size or place"),
         ]),
         ("Folding & JSON", [
             ("⌥ ⌘ ←",      "Fold block"),

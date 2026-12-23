@@ -16,6 +16,9 @@ struct EditorCommand: Identifiable {
     /// Stable identity for commands whose title changes with state ("Turn On/Off Word Wrap"),
     /// so they keep their place in the recent list.
     var key: String? = nil
+    /// Other words it's found by ("resize" for Window Size). Matched from their start; they
+    /// rank below a match in the title and highlight nothing.
+    var keywords: [String] = []
     let run: () -> Void
 
     var id: String { key ?? section + "/" + title }
@@ -78,7 +81,12 @@ enum CommandPaletteResults {
             let offset = cmd.section.count + 1
             let section = TextTransforms.fuzzyMatch(trimmed, in: cmd.section + " " + cmd.title)
                 .map { (score: $0.score / 2, positions: $0.positions.filter { $0 >= offset }.map { $0 - offset }) }
-            guard let best = [title, section].compactMap({ $0 }).max(by: { $0.score < $1.score }) else { return nil }
+            let lowered = trimmed.lowercased()
+            let keyword = cmd.keywords.filter { $0.hasPrefix(lowered) }
+                .compactMap { TextTransforms.fuzzyMatch(lowered, in: $0) }
+                .map { (score: $0.score / 2, positions: [Int]()) }
+                .max { $0.score < $1.score }
+            guard let best = [title, section, keyword].compactMap({ $0 }).max(by: { $0.score < $1.score }) else { return nil }
             return (CommandPaletteResult(command: cmd, matches: best.positions, isRecent: recentRank[cmd.id] != nil),
                     best.score, index)
         }
