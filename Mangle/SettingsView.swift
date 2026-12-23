@@ -167,6 +167,12 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(windowPlacement.rawValue, forKey: windowPlacementKey)
         }
     }
+    /// What clicking another app does to the editor and History. Hide by default.
+    @Published var clickAway: ClickAwayBehavior {
+        didSet {
+            UserDefaults.standard.set(clickAway.rawValue, forKey: clickAwayKey)
+        }
+    }
     @Published var appearance: AppAppearance {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: appearanceKey)
@@ -219,6 +225,7 @@ class SettingsManager: ObservableObject {
     private let useTabsKey = "UseTabs"
     private let doubleCopyKey = "DoubleCopyOpensEditor"
     private let windowPlacementKey = "WindowPlacement"
+    private let clickAwayKey = "ClickAway"
     private let appearanceKey = "Appearance"
     private let darkThemeKey = "DarkTheme"
     private let lightThemeKey = "LightTheme"
@@ -276,6 +283,7 @@ class SettingsManager: ObservableObject {
         useTabs = UserDefaults.standard.bool(forKey: "UseTabs")
         doubleCopyOpensEditor = UserDefaults.standard.object(forKey: "DoubleCopyOpensEditor") as? Bool ?? true
         windowPlacement = UserDefaults.standard.string(forKey: windowPlacementKey).flatMap(WindowPlacement.init(rawValue:)) ?? .cursor
+        clickAway = UserDefaults.standard.string(forKey: clickAwayKey).flatMap(ClickAwayBehavior.init(rawValue:)) ?? .hide
         appearance = UserDefaults.standard.string(forKey: appearanceKey).flatMap(AppAppearance.init(rawValue:)) ?? .system
         darkTheme = UserDefaults.standard.string(forKey: "DarkTheme") ?? Self.defaultDarkTheme
         lightTheme = UserDefaults.standard.string(forKey: "LightTheme") ?? Self.defaultLightTheme
@@ -419,6 +427,7 @@ struct SettingsView: View {
     @State private var useTabs: Bool
     @State private var doubleCopyOpensEditor: Bool
     @State private var windowPlacement: WindowPlacement
+    @State private var clickAway: ClickAwayBehavior
     @State private var appearance: AppAppearance
     @State private var darkTheme: String
     @State private var lightTheme: String
@@ -442,6 +451,7 @@ struct SettingsView: View {
         _useTabs = State(initialValue: settings.useTabs)
         _doubleCopyOpensEditor = State(initialValue: settings.doubleCopyOpensEditor)
         _windowPlacement = State(initialValue: settings.windowPlacement)
+        _clickAway = State(initialValue: settings.clickAway)
         _appearance = State(initialValue: settings.appearance)
         _darkTheme = State(initialValue: settings.darkTheme)
         _lightTheme = State(initialValue: settings.lightTheme)
@@ -511,16 +521,22 @@ struct SettingsView: View {
                         HStack {
                             Text("Windows Open")
                             Spacer()
-                            Picker("", selection: $windowPlacement) {
-                                ForEach(WindowPlacement.allCases) { placement in
-                                    Text(placement.title).tag(placement)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 160)
+                            FillPopUp(selection: $windowPlacement, options: WindowPlacement.allCases.map { ($0, $0.title) })
+                                .frame(width: 160)
                             .id(colorScheme)
                         }
                         .help("Where the editor and History appear when opened. Center of Screen uses the display the pointer is on. Switching between the two always keeps the same spot.")
+                        
+                        Divider()
+                        
+                        HStack {
+                            Text("When Clicking Away")
+                            Spacer()
+                            FillPopUp(selection: $clickAway, options: ClickAwayBehavior.allCases.map { ($0, $0.title) })
+                                .frame(width: 160)
+                            .id(colorScheme)
+                        }
+                        .help("What the editor and History do when you click another app. Hide puts them away until the hotkey brings them back; Stay on Top keeps them floating over other apps; Stay Behind keeps them open behind the app you clicked.")
                         
                         Divider()
                         
@@ -705,6 +721,7 @@ struct SettingsView: View {
                     settings.useTabs = useTabs
                     settings.doubleCopyOpensEditor = doubleCopyOpensEditor
                     settings.windowPlacement = windowPlacement
+                    settings.clickAway = clickAway
                     settings.appearance = appearance
                     settings.darkTheme = darkTheme
                     settings.lightTheme = lightTheme
@@ -747,13 +764,8 @@ struct SettingsView: View {
     }
     
     private func themePicker(_ selection: Binding<String>) -> some View {
-        Picker("", selection: selection) {
-            ForEach(ThemeCatalog.names, id: \.self) { name in
-                Text(ThemeCatalog.displayName(name)).tag(name)
-            }
-        }
-        .labelsHidden()
-        .frame(width: 180)
+        FillPopUp(selection: selection, options: ThemeCatalog.names.map { ($0, ThemeCatalog.displayName($0)) })
+            .frame(width: 180)
         .id(colorScheme)
     }
 }
@@ -885,6 +897,49 @@ struct TealProminentButtonStyle: ButtonStyle {
 
 /// The font picker, with each font's name drawn in that font. (SwiftUI's menu picker draws
 /// every item in the menu font.)
+/// A pop-up menu that fills the width it's given, as `FontPopUp` does. SwiftUI's menu Picker
+/// sizes itself to the chosen title and centres in its frame, so pop-ups in neighbouring rows
+/// didn't line up ("Hide" sat indented under "Under Cursor").
+private struct FillPopUp<Value: Hashable>: NSViewRepresentable {
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        let titles = options.map(\.title)
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            // Straight into the menu: `addItems(withTitles:)` drops repeated titles, which
+            // would put the items out of step with `options`.
+            for title in titles { button.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: "")) }
+        }
+        if let index = options.firstIndex(where: { $0.value == selection }), button.indexOfSelectedItem != index {
+            button.selectItem(at: index)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var parent: FillPopUp
+        init(_ parent: FillPopUp) { self.parent = parent }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            let index = sender.indexOfSelectedItem
+            guard parent.options.indices.contains(index) else { return }
+            parent.selection = parent.options[index].value
+        }
+    }
+}
+
 private struct FontPopUp: NSViewRepresentable {
     @Binding var selection: EditorFont
 
