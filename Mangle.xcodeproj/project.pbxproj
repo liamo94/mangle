@@ -12,7 +12,18 @@
 
 /* Begin PBXFileReference section */
 		0C72C6EA2F2A714A006B1EAF /* Mangle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mangle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000012F30000000000001 /* MangleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MangleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXContainerItemProxy section */
+		BB0000072F30000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0C72C6E22F2A714A006B1EAF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C72C6E92F2A714A006B1EAF;
+			remoteInfo = Mangle;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		0CEA5A572F2E4E4F00E1FF2D /* Exceptions for "Mangle" folder in "Mangle" target */ = {
@@ -33,6 +44,11 @@
 			path = Mangle;
 			sourceTree = "<group>";
 		};
+		BB0000022F30000000000001 /* MangleTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MangleTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,6 +60,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB0000052F30000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -51,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				0C72C6EC2F2A714A006B1EAF /* Mangle */,
+				BB0000022F30000000000001 /* MangleTests */,
 				0C72C6EB2F2A714A006B1EAF /* Products */,
 			);
 			sourceTree = "<group>";
@@ -59,6 +83,7 @@
 			isa = PBXGroup;
 			children = (
 				0C72C6EA2F2A714A006B1EAF /* Mangle.app */,
+				BB0000012F30000000000001 /* MangleTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -89,6 +114,27 @@
 			productReference = 0C72C6EA2F2A714A006B1EAF /* Mangle.app */;
 			productType = "com.apple.product-type.application";
 		};
+		BB0000032F30000000000001 /* MangleTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB00000B2F30000000000001 /* Build configuration list for PBXNativeTarget "MangleTests" */;
+			buildPhases = (
+				BB0000042F30000000000001 /* Sources */,
+				BB0000052F30000000000001 /* Frameworks */,
+				BB0000062F30000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BB0000082F30000000000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				BB0000022F30000000000001 /* MangleTests */,
+			);
+			name = MangleTests;
+			productName = MangleTests;
+			productReference = BB0000012F30000000000001 /* MangleTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -101,6 +147,10 @@
 				TargetAttributes = {
 					0C72C6E92F2A714A006B1EAF = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					BB0000032F30000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 0C72C6E92F2A714A006B1EAF;
 					};
 				};
 			};
@@ -122,12 +172,20 @@
 			projectRoot = "";
 			targets = (
 				0C72C6E92F2A714A006B1EAF /* Mangle */,
+				BB0000032F30000000000001 /* MangleTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0C72C6E82F2A714A006B1EAF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB0000062F30000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -144,7 +202,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BB0000042F30000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		BB0000082F30000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0C72C6E92F2A714A006B1EAF /* Mangle */;
+			targetProxy = BB0000072F30000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0C72C6F32F2A714A006B1EAF /* Debug */ = {
@@ -359,6 +432,50 @@
 			};
 			name = Release;
 		};
+		BB0000092F30000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = M2Q9XTMK9B;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mangle.app/Contents/MacOS/Mangle";
+			};
+			name = Debug;
+		};
+		BB00000A2F30000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = M2Q9XTMK9B;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mangle.app/Contents/MacOS/Mangle";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -376,6 +493,15 @@
 			buildConfigurations = (
 				0C72C6F62F2A714A006B1EAF /* Debug */,
 				0C72C6F72F2A714A006B1EAF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB00000B2F30000000000001 /* Build configuration list for PBXNativeTarget "MangleTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0000092F30000000000001 /* Debug */,
+				BB00000A2F30000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

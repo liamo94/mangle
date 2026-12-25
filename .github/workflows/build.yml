@@ -43,3 +43,17 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+      - name: Test
+        # The tests run inside the Debug app, so one configuration is enough.
+        if: matrix.configuration == 'Debug'
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Mangle.xcodeproj \
+            -scheme Mangle \
+            -destination 'platform=macOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
