@@ -71,8 +71,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     private var isEnteringFullScreen = false
     private static let editorCollectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     
+    /// `xcodebuild test` runs the unit tests inside this app. That copy must leave the installed
+    /// one alone: no taking over, no hotkeys, no menu bar item, no writing drafts or history.
+    static let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
+        guard !Self.isHostingTests else { return }
         SettingsManager.shared.applyAppearance()
 
         // Two copies (say an Xcode build and the installed app) both receive the global
@@ -210,6 +215,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
     
     func applicationWillTerminate(_ notification: Notification) {
+        guard !Self.isHostingTests else { return }
         historyManager.flush()
         saveDraft()
         if let monitor = doubleCopyMonitor {
