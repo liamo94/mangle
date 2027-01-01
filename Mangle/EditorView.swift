@@ -112,6 +112,36 @@ class LineNumberRulerView: NSRulerView {
     
     override var isFlipped: Bool { true }
     override var requiredThickness: CGFloat { thickness }
+    
+    /// The numbers sit beside wrapped rows, so redraw whenever those could have moved: a
+    /// scroll, a text or highlighting change, or a new width that rewraps the text. Watched
+    /// here rather than by each owner so the editor and History's preview stay in step.
+    override var clientView: NSView? {
+        willSet { observeClient(false) }
+        didSet { observeClient(true) }
+    }
+    
+    private func observeClient(_ observe: Bool) {
+        guard let textView = clientView as? NSTextView else { return }
+        let center = NotificationCenter.default
+        var sources: [(NSNotification.Name, AnyObject?)] = [(NSView.frameDidChangeNotification, textView),
+                                                           (NSTextStorage.didProcessEditingNotification, textView.textStorage)]
+        if let clipView = scrollView?.contentView { sources.append((NSView.boundsDidChangeNotification, clipView)) }
+        for (name, object) in sources {
+            guard let object else { continue }
+            if observe {
+                center.addObserver(self, selector: #selector(clientDidChange), name: name, object: object)
+            } else {
+                center.removeObserver(self, name: name, object: object)
+            }
+        }
+        guard observe else { return }
+        textView.postsFrameChangedNotifications = true
+        scrollView?.contentView.postsBoundsChangedNotifications = true
+    }
+    
+    @objc private func clientDidChange() { needsDisplay = true }
+
     /// Views stopped clipping by default in macOS 14; with `draw(_:)` overridden, the ruler's
     /// background otherwise paints over the whole editor and hides the text.
     override var clipsToBounds: Bool { get { true } set {} }
@@ -3362,7 +3392,6 @@ struct CustomTextEditor: NSViewRepresentable {
         // Layer-backed so AppKit clips the ruler to the scroll view's own bounds,
         // preventing it from rendering over the SwiftUI bottom bar.
         scrollView.wantsLayer = true
-        scrollView.contentView.postsBoundsChangedNotifications = true
         
         let rulerView = LineNumberRulerView(scrollView: scrollView, orientation: .verticalRuler)
         rulerView.clientView = textView
@@ -3381,10 +3410,6 @@ struct CustomTextEditor: NSViewRepresentable {
         NotificationCenter.default.addObserver(
             coordinator, selector: #selector(Coordinator.codeStorageDidProcessEditing(_:)),
             name: NSTextStorage.didProcessEditingNotification, object: textStorage
-        )
-        NotificationCenter.default.addObserver(
-            coordinator, selector: #selector(Coordinator.gutterNeedsRedraw),
-            name: NSView.boundsDidChangeNotification, object: scrollView.contentView
         )
         
         coordinator.applyLoadedText(text, language: language, generation: loadGeneration, to: textView)
@@ -3744,16 +3769,11 @@ struct CustomTextEditor: NSViewRepresentable {
             tokens.filter { text.contains($0) }.count
         }
         
-        @objc func gutterNeedsRedraw() {
-            rulerView?.needsDisplay = true
-        }
-        
         @objc func codeStorageDidProcessEditing(_ notification: Notification) {
             guard let storage = notification.object as? NSTextStorage else { return }
             if storage.editedMask.contains(.editedCharacters) {
                 textView?.noteCharactersEdited(in: storage.editedRange, changeInLength: storage.changeInLength)
             }
-            rulerView?.needsDisplay = true
         }
         
         func textDidChange(_ notification: Notification) {
