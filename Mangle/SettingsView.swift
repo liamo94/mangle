@@ -12,10 +12,11 @@ struct KeyboardShortcut: Codable, Equatable {
     var displayString: String {
         var parts: [String] = []
         
-        if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
-        if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
-        if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
+        // Apple's order, as menus show it: ⌃⌥⇧⌘.
         if modifiers & UInt32(controlKey) != 0 { parts.append("⌃") }
+        if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
+        if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
+        if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
         
         if let keyString = keyCodeToString(keyCode) {
             parts.append(keyString)
@@ -306,22 +307,40 @@ class SettingsManager: ObservableObject {
 struct ShortcutRecorder: View {
     let title: String
     @Binding var shortcut: KeyboardShortcut
-    @State private var isRecording = false
+    @Binding var isRecording: Bool
     
     var body: some View {
         HStack {
             Text(title)
             Spacer()
-            Button(action: { isRecording = true }) {
-                Text(isRecording ? "Press shortcut..." : shortcut.displayString)
-                    .frame(minWidth: 100)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+            Button(action: { isRecording.toggle() }) {
+                Text(isRecording ? "Type Shortcut…" : shortcut.displayString)
+                    .foregroundColor(isRecording ? .secondary : .primary)
+                    .frame(width: 110)
             }
+            .buttonStyle(FieldButtonStyle(highlighted: isRecording))
             .background(
                 ShortcutCaptureView(isRecording: $isRecording, shortcut: $shortcut)
             )
+            .help(isRecording ? "Press the new shortcut, or Esc to cancel" : "Click to change")
         }
+    }
+}
+
+/// A quiet button that reads as a field: a faint fill, with a teal ring while `highlighted`.
+/// The tinted system button draws pale teal text on a pale teal fill, unreadable in light mode.
+struct FieldButtonStyle: ButtonStyle {
+    var highlighted = false
+    var foreground: Color = .primary
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundColor(foreground)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(AppTheme.tealSUI, lineWidth: highlighted ? 1.5 : 0))
+            .contentShape(Rectangle())
     }
 }
 
@@ -409,54 +428,23 @@ struct SettingsView: View {
     // leaving dark text on a dark button, so they're rebuilt per color scheme.
     @Environment(\.colorScheme) private var colorScheme
     
-    @State private var editorShortcut: KeyboardShortcut
-    @State private var historyShortcut: KeyboardShortcut
-    @State private var scratchShortcut: KeyboardShortcut
+    // Every control writes straight to `settings`, so changes apply as they're made.
     @State private var showClearConfirm = false
-    @State private var maxHistory: Int
-    /// The limit field's text, kept to digits. Separate from `maxHistory` so the field can be
-    /// empty mid-edit; it snaps back to the saved limit when editing ends.
+    /// The limit field's text, kept to digits. It's applied when editing ends, so typing
+    /// "150" doesn't pass through a limit of 1.
     @State private var limitText: String
     /// The limit to restore when Unlimited is switched back off.
     @State private var lastLimit: Int
     @FocusState private var limitFocused: Bool
-    // Edited locally and applied on Save, so Cancel discards them like it does the shortcuts.
-    @State private var pauseHistory: Bool
-    @State private var tabSize: Int
-    @State private var editorFont: EditorFont
-    @State private var useTabs: Bool
-    @State private var doubleCopyOpensEditor: Bool
-    @State private var windowPlacement: WindowPlacement
-    @State private var clickAway: ClickAwayBehavior
-    @State private var appearance: AppAppearance
-    @State private var darkTheme: String
-    @State private var lightTheme: String
-    @State private var presentationHighContrast: Bool
-    @State private var presentationLineNumbers: Bool
+    /// Which shortcut is waiting for keys, so Esc cancels that rather than closing Settings.
+    @State private var recording: String?
     /// Which theme the preview shows: the last one picked, else the one for the current appearance.
     @State private var previewDark: Bool?
     
     init() {
-        let settings = SettingsManager.shared
-        _editorShortcut = State(initialValue: settings.editorShortcut)
-        _historyShortcut = State(initialValue: settings.historyShortcut)
-        _scratchShortcut = State(initialValue: settings.scratchShortcut)
-        _maxHistory = State(initialValue: settings.maxHistory)
-        let limit = settings.maxHistory > 0 ? settings.maxHistory : 100
+        let limit = SettingsManager.shared.maxHistory > 0 ? SettingsManager.shared.maxHistory : 100
         _limitText = State(initialValue: String(limit))
         _lastLimit = State(initialValue: limit)
-        _pauseHistory = State(initialValue: settings.pauseHistory)
-        _tabSize = State(initialValue: settings.tabSize)
-        _editorFont = State(initialValue: settings.editorFont)
-        _useTabs = State(initialValue: settings.useTabs)
-        _doubleCopyOpensEditor = State(initialValue: settings.doubleCopyOpensEditor)
-        _windowPlacement = State(initialValue: settings.windowPlacement)
-        _clickAway = State(initialValue: settings.clickAway)
-        _appearance = State(initialValue: settings.appearance)
-        _darkTheme = State(initialValue: settings.darkTheme)
-        _lightTheme = State(initialValue: settings.lightTheme)
-        _presentationHighContrast = State(initialValue: settings.presentationHighContrast)
-        _presentationLineNumbers = State(initialValue: settings.presentationLineNumbers)
     }
     
     var body: some View {
@@ -481,19 +469,22 @@ struct SettingsView: View {
             
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 20) {
-                    section("Keyboard Shortcuts", caption: "Click a shortcut and press a new key combination. Must include ⌘ or ⌃. Press Esc to cancel.") {
+                    section("Keyboard Shortcuts", caption: "Click a shortcut, then press the new keys. It needs ⌘ or ⌃. Esc cancels.") {
                         HStack {
                             Text("Press ⌘C Twice to Edit")
                             Spacer()
-                            Toggle("", isOn: $doubleCopyOpensEditor)
+                            Toggle("", isOn: $settings.doubleCopyOpensEditor)
                                 .labelsHidden()
                         }
                         .help("Copy, then press ⌘C again quickly to open the copied text in the editor. Requires Accessibility access.")
                         Divider()
-                        ShortcutRecorder(title: "Edit Selection or Clipboard", shortcut: $editorShortcut)
-                        ShortcutRecorder(title: "Open History", shortcut: $historyShortcut)
-                        ShortcutRecorder(title: "Open Scratch Pad", shortcut: $scratchShortcut)
+                        ShortcutRecorder(title: "Edit Selection or Clipboard", shortcut: $settings.editorShortcut, isRecording: recordingBinding("editor"))
+                        ShortcutRecorder(title: "Open History", shortcut: $settings.historyShortcut, isRecording: recordingBinding("history"))
+                        ShortcutRecorder(title: "Open Scratch Pad", shortcut: $settings.scratchShortcut, isRecording: recordingBinding("scratch"))
                     }
+                    .onChange(of: settings.editorShortcut) { settings.save() }
+                    .onChange(of: settings.historyShortcut) { settings.save() }
+                    .onChange(of: settings.scratchShortcut) { settings.save() }
                     
                     section("General") {
                         HStack {
@@ -521,9 +512,9 @@ struct SettingsView: View {
                         HStack {
                             Text("Windows Open")
                             Spacer()
-                            FillPopUp(selection: $windowPlacement, options: WindowPlacement.allCases.map { ($0, $0.title) })
+                            FillPopUp(selection: $settings.windowPlacement, options: WindowPlacement.allCases.map { ($0, $0.title) })
                                 .frame(width: 160)
-                            .id(colorScheme)
+                                .id(colorScheme)
                         }
                         .help("Where the editor and History appear when opened. Center of Screen uses the display the pointer is on. Switching between the two always keeps the same spot.")
                         
@@ -532,9 +523,9 @@ struct SettingsView: View {
                         HStack {
                             Text("When Clicking Away")
                             Spacer()
-                            FillPopUp(selection: $clickAway, options: ClickAwayBehavior.allCases.map { ($0, $0.title) })
+                            FillPopUp(selection: $settings.clickAway, options: ClickAwayBehavior.allCases.map { ($0, $0.title) })
                                 .frame(width: 160)
-                            .id(colorScheme)
+                                .id(colorScheme)
                         }
                         .help("What the editor and History do when you click another app. Hide puts them away until the hotkey brings them back; Stay on Top keeps them floating over other apps; Stay Behind keeps them open behind the app you clicked.")
                         
@@ -543,7 +534,7 @@ struct SettingsView: View {
                         HStack {
                             Text("Pause History")
                             Spacer()
-                            Toggle("", isOn: $pauseHistory)
+                            Toggle("", isOn: $settings.pauseHistory)
                                 .labelsHidden()
                         }
                         
@@ -553,19 +544,17 @@ struct SettingsView: View {
                             Text("Unlimited History")
                             Spacer()
                             Toggle("", isOn: Binding(
-                                get: { maxHistory == 0 },
-                                set: { maxHistory = $0 ? 0 : lastLimit }
+                                get: { settings.maxHistory == 0 },
+                                set: { settings.maxHistory = $0 ? 0 : lastLimit }
                             ))
                             .labelsHidden()
                         }
                         .help("Keep every entry. Pinned entries are always kept.")
                         
-                        if maxHistory > 0 {
+                        if settings.maxHistory > 0 {
                             HStack {
                                 Text("History Limit")
                                 Spacer()
-                                // Text, not a number format: those only commit on Return, so a
-                                // typed value could be lost by clicking Save.
                                 TextField("", text: $limitText)
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 70)
@@ -573,26 +562,21 @@ struct SettingsView: View {
                                     .onChange(of: limitText) { _, text in
                                         // Digits only: no minus signs, decimals or letters.
                                         let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(9))
-                                        if digits != text { limitText = digits; return }
-                                        if let n = Int(digits), n > 0 { maxHistory = n }
+                                        if digits != text { limitText = digits }
                                     }
-                                    // An empty field or 0 isn't a limit; show the one in effect.
                                     .onChange(of: limitFocused) { _, focused in
-                                        if !focused { limitText = String(maxHistory) }
+                                        if !focused { commitLimit() }
                                     }
-                                    .onSubmit { limitText = String(maxHistory) }
-                                Stepper("", value: $maxHistory, in: 1...999_999_999, step: 50)
+                                    .onSubmit { commitLimit() }
+                                Stepper("", value: Binding(
+                                    get: { settings.maxHistory },
+                                    set: { setLimit($0) }
+                                ), in: 1...999_999_999, step: 50)
                                     .labelsHidden()
                                 Text("entries")
                                     .foregroundColor(.secondary)
                             }
-                            .help("Oldest unpinned entries are dropped past this. Type any number from 1 up.")
-                            .onChange(of: maxHistory) { _, limit in
-                                guard limit > 0 else { return }
-                                lastLimit = limit
-                                // The stepper changed it; keep the field in step.
-                                if Int(limitText) != limit { limitText = String(limit) }
-                            }
+                            .help("Oldest unpinned entries are dropped past this when Settings closes. Type any number from 1 up.")
                         }
                         
                         Divider()
@@ -600,16 +584,17 @@ struct SettingsView: View {
                         HStack {
                             Text("Clear History")
                             Spacer()
-                            Button("Clear") {
+                            Button("Clear…") {
                                 showClearConfirm = true
                             }
-                            .alert("Clear History", isPresented: $showClearConfirm) {
+                            .buttonStyle(FieldButtonStyle(foreground: .red))
+                            .alert("Clear History?", isPresented: $showClearConfirm) {
                                 Button("Cancel", role: .cancel) {}
                                 Button("Clear", role: .destructive) {
                                     NotificationCenter.default.post(name: .clearHistory, object: nil)
                                 }
                             } message: {
-                                Text("This will permanently delete all clipboard history.")
+                                Text("This permanently deletes every entry, pinned ones included. It can't be undone.")
                             }
                         }
                     }
@@ -620,23 +605,32 @@ struct SettingsView: View {
                         HStack {
                             Text("Font")
                             Spacer()
-                            FontPopUp(selection: $editorFont)
-                                .frame(width: 160)
-                            .id(colorScheme)
+                            FontPopUp(selection: $settings.editorFont)
+                                .frame(width: 180)
+                                .id(colorScheme)
                         }
+                        
+                        Divider()
+                        
+                        HStack {
+                            Text("Font Size")
+                            Spacer()
+                            Text("\(Int(settings.fontSize)) pt")
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                            Stepper("", value: $settings.fontSize, in: 9...48, step: 1)
+                                .labelsHidden()
+                        }
+                        .help("Also changes with ⌘+ and ⌘− in the editor. ⌘0 resets it.")
                         
                         Divider()
                         
                         HStack {
                             Text("Appearance")
                             Spacer()
-                            TealSegmentedPicker(selection: $appearance, options: AppAppearance.allCases.map { ($0, $0.rawValue) })
-                                .frame(width: 200)
-                            // Previewed straight away; Save keeps it, and Cancel or closing reverts.
-                            .onChange(of: appearance) {
-                                NSApp.appearance = appearance.nsAppearance
-                                previewDark = nil
-                            }
+                            TealSegmentedPicker(selection: $settings.appearance, options: AppAppearance.allCases.map { ($0, $0.rawValue) })
+                                .frame(width: 180)
+                                .onChange(of: settings.appearance) { previewDark = nil }
                         }
                         
                         Divider()
@@ -644,8 +638,8 @@ struct SettingsView: View {
                         HStack {
                             Text("Dark Theme")
                             Spacer()
-                            themePicker($darkTheme)
-                                .onChange(of: darkTheme) { previewDark = true }
+                            themePicker($settings.darkTheme)
+                                .onChange(of: settings.darkTheme) { previewDark = true }
                         }
                         
                         Divider()
@@ -653,12 +647,12 @@ struct SettingsView: View {
                         HStack {
                             Text("Light Theme")
                             Spacer()
-                            themePicker($lightTheme)
-                                .onChange(of: lightTheme) { previewDark = false }
+                            themePicker($settings.lightTheme)
+                                .onChange(of: settings.lightTheme) { previewDark = false }
                         }
                         
                         let showDark = previewDark ?? (colorScheme == .dark)
-                        ThemePreview(theme: showDark ? darkTheme : lightTheme, font: editorFont)
+                        ThemePreview(theme: showDark ? settings.darkTheme : settings.lightTheme, font: settings.editorFont)
                             .help("Preview of the \(showDark ? "dark" : "light") theme")
                         
                         Divider()
@@ -666,7 +660,7 @@ struct SettingsView: View {
                         HStack {
                             Text("High Contrast When Presenting")
                             Spacer()
-                            Toggle("", isOn: $presentationHighContrast)
+                            Toggle("", isOn: $settings.presentationHighContrast)
                                 .labelsHidden()
                         }
                         .help("Presentation mode (⌥⌘P) switches to an accessible high-contrast theme")
@@ -676,18 +670,18 @@ struct SettingsView: View {
                         HStack {
                             Text("Line Numbers When Presenting")
                             Spacer()
-                            Toggle("", isOn: $presentationLineNumbers)
+                            Toggle("", isOn: $settings.presentationLineNumbers)
                                 .labelsHidden()
                         }
                         .help("Keep line numbers in presentation mode (⌥⌘P), so the audience can refer to them")
                     }
                     
-                    section("Default Indentation", caption: "Used for new documents and text whose indentation can't be detected. Change a document's own indentation from the bottom bar.") {
+                    section("Default Indentation", caption: "For new documents, and text whose indentation can't be detected. To change one document's indentation, use the indentation menu in its bottom bar or ⌘K.") {
                         HStack {
                             Text("Indent Width")
                             Spacer()
-                            TealSegmentedPicker(selection: $tabSize, options: [(2, "2"), (4, "4")])
-                                .frame(width: 140)
+                            TealSegmentedPicker(selection: $settings.tabSize, options: [(2, "2"), (4, "4")])
+                                .frame(width: 180)
                         }
                         
                         Divider()
@@ -695,51 +689,46 @@ struct SettingsView: View {
                         HStack {
                             Text("Indent With Tabs")
                             Spacer()
-                            Toggle("", isOn: $useTabs)
+                            Toggle("", isOn: $settings.useTabs)
                                 .labelsHidden()
                         }
                     }
                 }
-            }
-            
-            HStack {
-                Spacer()
-                
-                Button("Cancel") {
-                    NSApp.keyWindow?.close()
-                }
-                .keyboardShortcut(.escape, modifiers: [])
-                
-                Button("Save") {
-                    settings.editorShortcut = editorShortcut
-                    settings.historyShortcut = historyShortcut
-                    settings.scratchShortcut = scratchShortcut
-                    settings.maxHistory = maxHistory
-                    settings.pauseHistory = pauseHistory
-                    settings.tabSize = tabSize
-                    settings.editorFont = editorFont
-                    settings.useTabs = useTabs
-                    settings.doubleCopyOpensEditor = doubleCopyOpensEditor
-                    settings.windowPlacement = windowPlacement
-                    settings.clickAway = clickAway
-                    settings.appearance = appearance
-                    settings.darkTheme = darkTheme
-                    settings.lightTheme = lightTheme
-                    settings.presentationHighContrast = presentationHighContrast
-                    settings.presentationLineNumbers = presentationLineNumbers
-                    settings.save()
-                    // Apply a lowered limit now rather than on the next copy.
-                    AppDelegate.shared?.historyManager.enforceLimit(save: true)
-                    NSApp.keyWindow?.close()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(TealProminentButtonStyle())
             }
         }
         .padding()
         .frame(width: 720)
         .tint(AppTheme.tealSUI)
         .toggleStyle(TealCheckboxStyle())
+        // Esc closes Settings, unless a shortcut is being recorded: then it cancels that.
+        .background {
+            Button("") { NSApp.keyWindow?.close() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(recording != nil)
+                .hidden()
+        }
+        // Lowering the limit drops entries, so that waits until Settings closes: stepping
+        // 100 → 50 → 100 shouldn't lose fifty of them.
+        .onDisappear {
+            commitLimit()
+            AppDelegate.shared?.historyManager.enforceLimit(save: true)
+        }
+    }
+    
+    private func recordingBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { recording == id }, set: { recording = $0 ? id : (recording == id ? nil : recording) })
+    }
+    
+    private func setLimit(_ limit: Int) {
+        settings.maxHistory = limit
+        lastLimit = limit
+        limitText = String(limit)
+    }
+    
+    /// Applies the typed limit. An empty field or 0 isn't a limit, so it shows the one in effect.
+    private func commitLimit() {
+        guard settings.maxHistory > 0 else { return }
+        if let n = Int(limitText), n > 0 { setLimit(n) } else { limitText = String(settings.maxHistory) }
     }
     
     /// A titled card of rows, with an optional caption under it.
@@ -752,7 +741,7 @@ struct SettingsView: View {
             }
             .padding()
             .frame(maxWidth: .infinity)
-            .background(Color(nsColor: AppTheme.controlBG))
+            .background(Color(nsColor: AppTheme.cardBG))
             .cornerRadius(8)
             if let caption {
                 Text(caption)
@@ -911,6 +900,8 @@ private struct FillPopUp<Value: Hashable>: NSViewRepresentable {
         button.target = context.coordinator
         button.action = #selector(Coordinator.changed(_:))
         button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Long titles (theme names) truncate rather than push the button past its frame.
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return button
     }
 
@@ -949,6 +940,7 @@ private struct FontPopUp: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.target = context.coordinator
         button.action = #selector(Coordinator.changed(_:))
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return button
     }
 

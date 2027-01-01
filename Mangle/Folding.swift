@@ -319,4 +319,11 @@ extension MangleTextView: NSLayoutManagerDelegate {
         }
         return NSRect(x: glyphPosition.x, y: 0, width: placeholderWidth, height: proposedRect.height)
     }
+
+    /// Keeps `${` together when a line wraps, so a template placeholder isn't split as `$` / `{token}`.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
+        let text = string as NSString
+        guard charIndex > 0, charIndex < text.length else { return true }
+        return !(text.character(at: charIndex - 1) == 36 && text.character(at: charIndex) == 123) // "$" then "{"
+    }
 }

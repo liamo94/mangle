@@ -19,6 +19,8 @@ struct EditorCommand: Identifiable {
     /// Other words it's found by ("resize" for Window Size). Matched from their start; they
     /// rank below a match in the title and highlight nothing.
     var keywords: [String] = []
+    /// `detail` is a line of the document (Go to Line's preview), shown in the code font.
+    var detailIsCode = false
     let run: () -> Void
 
     var id: String { key ?? section + "/" + title }
@@ -26,7 +28,7 @@ struct EditorCommand: Identifiable {
 
 /// A palette row: the command plus what the query matched in its title.
 struct CommandPaletteResult: Identifiable {
-    let command: EditorCommand
+    var command: EditorCommand
     /// Character offsets in `command.title` matched by the query.
     var matches: [Int] = []
     var isRecent = false
@@ -131,9 +133,11 @@ enum CommandPaletteResults {
         if let column { title += ", Column \(column)" }
         if line < requested { title += " (last line)" }
         let preview = lines.target.trimmingCharacters(in: .whitespaces)
-        return row(title, detail: preview.isEmpty ? "\(lines.count) lines" : String(preview.prefix(60))) {
+        var result = row(title, detail: preview.isEmpty ? "\(lines.count) lines" : String(preview.prefix(60))) {
             goToLine(line, column)
         }
+        result.command.detailIsCode = !preview.isEmpty
+        return result
     }
 
     /// The total line count (as the editor numbers them) and the text of `line`, or of the
@@ -167,6 +171,8 @@ struct CommandPaletteView: View {
     let selectedIndex: Int
     let onSelect: (Int) -> Void
     let onRun: (EditorCommand) -> Void
+    /// The tallest the list may be: 300, or less where the window is short.
+    var maxListHeight: CGFloat = 300
     @FocusState private var focused: Bool
     /// Hover only moves the selection when the mouse itself moves — not when keyboard
     /// navigation scrolls a row under a resting pointer.
@@ -176,7 +182,7 @@ struct CommandPaletteView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "command")
-                    .foregroundColor(AppTheme.tealSUI)
+                    .foregroundColor(AppTheme.accentTextSUI)
                     .accessibilityHidden(true)
                 TextField("Type a command, or : and a line number", text: $query)
                     .textFieldStyle(.plain)
@@ -222,7 +228,8 @@ struct CommandPaletteView: View {
                         }
                         .padding(4)
                     }
-                    .frame(maxHeight: 300)
+                    // As tall as its rows, up to a limit — a short list shouldn't sit in a tall box.
+                    .frame(height: min(maxListHeight, 300, CGFloat(results.count) * Self.rowHeight + 8))
                     .onChange(of: selectedIndex) { _, index in
                         if results.indices.contains(index) { proxy.scrollTo(results[index].id) }
                     }
@@ -241,6 +248,8 @@ struct CommandPaletteView: View {
         }
     }
 
+    static let rowHeight: CGFloat = 28
+
     private func row(_ result: CommandPaletteResult, selected: Bool) -> some View {
         let cmd = result.command
         let secondary = selected ? AppTheme.onTealSUI.opacity(0.6) : Color.secondary
@@ -257,7 +266,7 @@ struct CommandPaletteView: View {
                 .lineLimit(1)
                 .layoutPriority(1)
             Text(cmd.detail ?? cmd.section)
-                .font(cmd.section == "Navigate" && cmd.detail != nil ? .system(size: 11, design: .monospaced) : .system(size: 11))
+                .font(cmd.detailIsCode ? .system(size: 11, design: .monospaced) : .system(size: 11))
                 .foregroundColor(secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -265,7 +274,7 @@ struct CommandPaletteView: View {
             if cmd.isCurrent {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(selected ? AppTheme.onTealSUI.opacity(0.7) : AppTheme.tealSUI)
+                    .foregroundColor(selected ? AppTheme.onTealSUI.opacity(0.7) : AppTheme.accentTextSUI)
             }
             if let shortcut = cmd.shortcut {
                 Text(shortcut)
@@ -275,7 +284,7 @@ struct CommandPaletteView: View {
         }
         .padding(.leading, 4)
         .padding(.trailing, 10)
-        .padding(.vertical, 6)
+        .frame(height: Self.rowHeight)
         .background(selected ? AppTheme.tealSUI : Color.clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
@@ -288,7 +297,7 @@ struct CommandPaletteView: View {
             var piece = AttributedString(String(character))
             if matched.contains(offset) {
                 piece.font = .system(size: 13, weight: .bold)
-                if !selected && result.command.isEnabled { piece.foregroundColor = AppTheme.tealSUI }
+                if !selected && result.command.isEnabled { piece.foregroundColor = AppTheme.accentTextSUI }
             }
             text += piece
         }

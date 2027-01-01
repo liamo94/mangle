@@ -92,10 +92,15 @@ struct HistoryView: View {
     var body: some View {
         let entries = filteredEntries
         return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                sidebar(entries: entries)
-                Divider()
-                detailPane
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    // Grows with the window so wide windows show more of each entry, not just
+                    // a wider preview.
+                    sidebar(entries: entries)
+                        .frame(width: min(max(geo.size.width * 0.36, 260), 440))
+                    Divider()
+                    detailPane(hasEntries: !entries.isEmpty)
+                }
             }
             
             Divider()
@@ -255,6 +260,15 @@ struct HistoryView: View {
                     .fixedSize()
                 }
                 .padding(.horizontal, 14)
+            } else {
+                let total = historyManager.entries.count
+                let shown = filteredEntries.count
+                Text(total == 0 ? "No entries yet"
+                     : shown == total ? "\(total) \(total == 1 ? "entry" : "entries")"
+                     : "\(shown) of \(total) entries")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 14)
             }
             
             Spacer(minLength: 0)
@@ -327,6 +341,20 @@ struct HistoryView: View {
                     List {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                             let isSelected = selectedEntry?.id == entry.id
+                            // Pinned entries sit above newer ones, so label the two groups —
+                            // otherwise the times look out of order.
+                            if filter != .pinned, pinnedCount(entries) > 0, index == 0 || index == pinnedCount(entries),
+                               pinnedCount(entries) < entries.count {
+                                Text(index == 0 ? "Pinned" : "Recent")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                                    .textCase(.uppercase)
+                                    .padding(.leading, 10)
+                                    .padding(.top, index == 0 ? 2 : 8)
+                                    .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
+                            }
                             HistoryEntryRow(entry: entry, meta: historyManager.meta(for: entry), isSelected: isSelected,
                                             pasteShortcut: index < 9 ? "⌘\(index + 1)" : nil,
                                             codeFont: settings.editorFont)
@@ -346,7 +374,7 @@ struct HistoryView: View {
                                 .listRowBackground(Color.clear)
                                 .contextMenu {
                                     Button("Paste") { onPaste(entry) }
-                                    Button("Copy to Clipboard") { copyAndClose(entry) }
+                                    Button("Copy") { copyAndClose(entry) }
                                     Button("Edit") { onSelectEntry(entry) }
                                     Divider()
                                     Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {
@@ -375,14 +403,17 @@ struct HistoryView: View {
                 }
             }
         }
-        .frame(width: 260)
         .background(Color(nsColor: AppTheme.windowBG))
     }
     
+    private func pinnedCount(_ entries: [HistoryEntry]) -> Int {
+        entries.prefix(while: \.isPinned).count
+    }
+
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(AppTheme.tealSUI)
+                .foregroundColor(AppTheme.accentTextSUI)
                 .imageScale(.small)
             TextField("Type to search…", text: $searchText)
                 .textFieldStyle(.plain)
@@ -404,19 +435,23 @@ struct HistoryView: View {
     // MARK: - Detail Pane
     
     @ViewBuilder
-    private var detailPane: some View {
+    private func detailPane(hasEntries: Bool) -> some View {
         if let entry = selectedEntry {
             let lang = entry.language ?? historyManager.meta(for: entry).detectedLanguage
             // No .id(entry.id): recreating the view per selection built a fresh Highlightr
             // (a new JS context evaluating ~1 MB of highlight.js) on every arrow key.
             SyntaxPreviewView(entryID: entry.id, text: entry.text, language: lang, lineCount: historyManager.meta(for: entry).lines,
                               font: settings.editorFont.nsFont(size: settings.fontSize), isDark: colorScheme == .dark)
-        } else {
+        } else if hasEntries {
             emptyState(
                 icon: "sidebar.left",
                 title: "Select an Entry",
-                subtitle: "Choose a clipboard entry from the list"
+                subtitle: "Choose an entry from the list"
             )
+        } else {
+            // The list's empty state already says why; a second message here would compete with it.
+            Color(nsColor: AppTheme.windowBG)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     
@@ -502,16 +537,16 @@ struct HistoryEntryRow: View {
                 if entry.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 9))
-                        .foregroundColor(AppTheme.tealSUI)
-                }
-                if entry.isScratch {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 9))
-                        .foregroundColor(.secondary)
-                        .help("Saved from a scratch pad")
+                        .foregroundColor(AppTheme.accentTextSUI)
                 }
                 Text(formatRelativeDate(entry.timestamp))
                     .foregroundColor(.secondary)
+                if entry.isScratch {
+                    Text("·").foregroundColor(.secondary)
+                    Text("Scratch Pad")
+                        .foregroundColor(.secondary)
+                        .help("Saved from a scratch pad")
+                }
                 if language != "plaintext" {
                     Circle()
                         .fill(EditorView.languageColor(language))

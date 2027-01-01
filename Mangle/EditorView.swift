@@ -11,12 +11,20 @@ enum AppTheme {
     /// Text on a teal fill — white only reaches ~2:1 contrast there.
     static let onTeal    = NSColor(red: 0.04, green: 0.10, blue: 0.08, alpha: 0.88)
     static let onTealSUI = Color(red: 0.04, green: 0.10, blue: 0.08)
+    /// Teal for text and icons on the window's background. In light mode the fill teal is
+    /// only ~2:1 on white, so text uses a darker shade (~4.6:1).
+    static let accentTextLight = NSColor(srgbRed: 0.05, green: 0.50, blue: 0.37, alpha: 1)
+    static let accentText = dynamic(dark: teal, light: accentTextLight)
+    static let accentTextSUI = Color(nsColor: accentText)
     static let editorDarkBG = NSColor(srgbRed: 0.075, green: 0.087, blue: 0.087, alpha: 1.0)
 
     /// Window and bar backgrounds: darker than the system's in dark mode, unchanged in light.
     static let windowBG = dynamic(dark: NSColor(srgbRed: 0.080, green: 0.088, blue: 0.088, alpha: 1), light: .windowBackgroundColor)
     /// Cards, find bar and key caps: a step lighter than `windowBG` in dark mode, so they stand off it.
     static let controlBG = dynamic(dark: NSColor(srgbRed: 0.125, green: 0.135, blue: 0.135, alpha: 1), light: .controlBackgroundColor)
+    /// Settings cards. In light mode the window is near white, so a white card vanished; a
+    /// faint grey sets it off.
+    static let cardBG = dynamic(dark: NSColor(srgbRed: 0.125, green: 0.135, blue: 0.135, alpha: 1), light: NSColor(white: 0, alpha: 0.045))
 
     /// The editor's bars and title bar: the syntax theme's background a shade darker, so the
     /// window reads as one surface with the text area still set apart.
@@ -30,6 +38,45 @@ enum AppTheme {
         NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
+    }
+}
+
+/// Starts a wrapped line's later rows under its first character rather than at the margin,
+/// so wrapped code keeps its shape (VS Code's "same" wrapping indent). Done in the typesetter,
+/// not with paragraph styles, because the highlighter rewrites the text's attributes.
+final class HangingIndentTypesetter: NSATSTypesetter {
+    override func getLineFragmentRect(_ lineFragmentRect: NSRectPointer, usedRect lineFragmentUsedRect: NSRectPointer,
+                                      remaining remainingRect: NSRectPointer, forStartingGlyphAt startingGlyphIndex: Int,
+                                      proposedRect: NSRect, lineSpacing: CGFloat, paragraphSpacingBefore: CGFloat,
+                                      paragraphSpacingAfter: CGFloat) {
+        var proposed = proposedRect
+        if let layoutManager, let storage = layoutManager.textStorage, storage.length > 0 {
+            let text = storage.string as NSString
+            let charIndex = min(layoutManager.characterIndexForGlyph(at: startingGlyphIndex), text.length - 1)
+            let line = text.lineRange(for: NSRange(location: charIndex, length: 0))
+            if charIndex > line.location {
+                var columns = 0
+                var i = line.location
+                scan: while i < charIndex {
+                    switch text.character(at: i) {
+                    case 32: columns += 1
+                    case 9: columns += 4
+                    default: break scan
+                    }
+                    i += 1
+                }
+                if columns > 0, let font = storage.attribute(.font, at: line.location, effectiveRange: nil) as? NSFont {
+                    let space = (" " as NSString).size(withAttributes: [.font: font]).width
+                    // Never squeeze the text into less than half the width.
+                    let indent = min(CGFloat(columns) * space, proposed.width / 2)
+                    proposed.origin.x += indent
+                    proposed.size.width -= indent
+                }
+            }
+        }
+        super.getLineFragmentRect(lineFragmentRect, usedRect: lineFragmentUsedRect, remaining: remainingRect,
+                                  forStartingGlyphAt: startingGlyphIndex, proposedRect: proposed, lineSpacing: lineSpacing,
+                                  paragraphSpacingBefore: paragraphSpacingBefore, paragraphSpacingAfter: paragraphSpacingAfter)
     }
 }
 
@@ -207,11 +254,12 @@ class LineNumberRulerView: NSRulerView {
         textView.backgroundColor.setFill()
         bounds.fill()
         
-        // Chevrons only show on hover, for folded lines, or while presenting — don't rescan
-        // the document on every keystroke's redraw otherwise.
-        let showsChevrons = isHovering || !showsLineNumbers || !textView.folds.isEmpty
+        // Chevrons only show on hover or for folded lines (presenting too, so the audience
+        // isn't looking at a column of arrows) — don't rescan the document on every
+        // keystroke's redraw otherwise.
+        let showsChevrons = isHovering || !textView.folds.isEmpty
         let (foldRegions, foldByLine) = showsChevrons ? textView.foldRegions(allowingStale: true) : ([], [:])
-        let chevronColor = AppTheme.teal.withAlphaComponent(isDark ? 0.7 : 0.8)
+        let chevronColor = isDark ? AppTheme.teal.withAlphaComponent(0.7) : AppTheme.accentTextLight.withAlphaComponent(0.8)
         
         // Neutral numbers so the current one, in teal, stands out.
         let numberFont = NSFont.monospacedSystemFont(ofSize: numberFontSize, weight: .regular)
@@ -221,7 +269,7 @@ class LineNumberRulerView: NSRulerView {
         ]
         let activeAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: numberFontSize, weight: .semibold),
-            .foregroundColor: AppTheme.teal
+            .foregroundColor: isDark ? AppTheme.teal : AppTheme.accentTextLight
         ]
         // The numbers are smaller than the text, so drop them onto its baseline.
         let textFont = textView.typingAttributes[.font] as? NSFont ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -259,7 +307,7 @@ class LineNumberRulerView: NSRulerView {
                 if folded || isHovering || !showsLineNumbers {
                     let height = lineHeight > 0 ? lineHeight : fontSize * 1.2
                     drawChevron(folded: folded, centerX: width - Self.foldColumnWidth / 2 - 2, centerY: y + height / 2,
-                                color: folded ? AppTheme.teal : chevronColor)
+                                color: folded ? (isDark ? AppTheme.teal : AppTheme.accentTextLight) : chevronColor)
                 }
             }
         }
@@ -389,6 +437,10 @@ struct EditorView: View {
     @State private var keyMonitor: Any?
     @State private var textView: NSTextView?
     @State private var showFindBar = false
+    /// The Replace row, shown by ⌥⌘F or the chevron at the start of the Find row.
+    @State private var showReplace = false
+    /// Where the caret was when Find opened: typing a search selects the first match from here.
+    @State private var findAnchor = 0
     // Restored from the last search so reopening Find doesn't start from scratch.
     @State private var findText = UserDefaults.standard.string(forKey: EditorView.lastFindTextKey) ?? ""
     @State private var replaceText = ""
@@ -495,6 +547,9 @@ struct EditorView: View {
                 status: viewModel.status,
                 isPresenting: viewModel.isPresenting,
                 showsLineNumbers: !viewModel.isPresenting || settings.presentationLineNumbers,
+                placeholder: viewModel.isScratch && !viewModel.isPresenting
+                    ? "Scratch pad: text here stays between uses.\n⌘N starts a fresh pad and moves this one to History."
+                    : nil,
                 onTextViewReady: { tv in
                     textView = tv
                     viewModel.textView = tv
@@ -538,14 +593,10 @@ struct EditorView: View {
         .frame(minWidth: 400, minHeight: 320)
         .background {
             Group {
-                Button("") {
-                    showFindBar.toggle()
-                    if showFindBar {
-                        isFindFieldFocused = true
-                        highlightMatches()
-                    }
-                }
-                .keyboardShortcut("f", modifiers: .command)
+                Button("") { openFind(replace: false) }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("") { openFind(replace: true) }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
                 Button("") { onSaveAndPaste() }
                     .keyboardShortcut(.return, modifiers: .command)
                 // The Transform menu is an AppKit pop-up shown on demand, so its items'
@@ -565,19 +616,25 @@ struct EditorView: View {
         }
         .overlay(alignment: .top) {
             if showPalette {
-                ZStack(alignment: .top) {
-                    // Clicking anywhere outside the palette dismisses it.
-                    Color.black.opacity(0.001)
-                        .contentShape(Rectangle())
-                        .onTapGesture { closePalette() }
-                    CommandPaletteView(
-                        query: $paletteQuery,
-                        results: paletteResults,
-                        selectedIndex: paletteIndex,
-                        onSelect: { paletteIndex = $0 },
-                        onRun: runPaletteCommand
-                    )
-                    .padding(.top, 36)
+                GeometryReader { geo in
+                    ZStack(alignment: .top) {
+                        // Clicking anywhere outside the palette dismisses it.
+                        Color.black.opacity(0.001)
+                            .contentShape(Rectangle())
+                            .onTapGesture { closePalette() }
+                        CommandPaletteView(
+                            query: $paletteQuery,
+                            results: paletteResults,
+                            selectedIndex: paletteIndex,
+                            onSelect: { paletteIndex = $0 },
+                            onRun: runPaletteCommand,
+                            // In a short window the list stops above the bottom bar and scrolls
+                            // (36 above the palette, 44 for its field, 52 for the bar and a gap).
+                            maxListHeight: max(CommandPaletteView.rowHeight * 3, geo.size.height - 36 - 44 - 52)
+                        )
+                        .padding(.top, 36)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }
             }
         }
@@ -840,14 +897,25 @@ struct EditorView: View {
     private var findBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(AppTheme.tealSUI)
-                    .frame(width: 16)
+                Button {
+                    showReplace.toggle()
+                    if showReplace { isReplaceFieldFocused = true } else { isFindFieldFocused = true }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .rotationEffect(.degrees(showReplace ? 90 : 0))
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+                .help(showReplace ? "Hide Replace" : "Show Replace (⌥⌘F)")
                 TextField("Find", text: $findText)
                     .textFieldStyle(.roundedBorder)
                     .focused($isFindFieldFocused)
                     .onChange(of: findText) {
                         highlightMatches()
+                        selectFirstMatchFromAnchor()
                         UserDefaults.standard.set(findText, forKey: Self.lastFindTextKey)
                     }
                     .onSubmit { findNext() }
@@ -855,13 +923,18 @@ struct EditorView: View {
                 findToggle("ab", isOn: wholeWord, help: "Whole Word", underline: true, action: toggleWholeWord)
                 findToggle(".*", isOn: useRegex, help: "Use Regular Expression", action: toggleRegex)
                 
-                if isInvalidRegex {
-                    findBadge("Invalid", color: Color.red.opacity(0.7))
-                } else if matchCount > 0 {
-                    findBadge(currentMatchIndex.map { "\($0 + 1) of \(matchCount)" } ?? "\(matchCount)", color: AppTheme.tealSUI)
-                } else if !findText.isEmpty {
-                    findBadge("0", color: Color.secondary.opacity(0.5))
+                // A fixed slot, so the field doesn't change width as the count changes.
+                Group {
+                    if isInvalidRegex {
+                        findBadge("Invalid", color: Color.red.opacity(0.75), text: .white)
+                    } else if matchCount > 0 {
+                        findBadge(currentMatchIndex.map { "\($0 + 1) of \(matchCount)" } ?? "\(matchCount) found",
+                                  color: AppTheme.tealSUI, text: AppTheme.onTealSUI)
+                    } else if !findText.isEmpty {
+                        findBadge("No results", color: Color.secondary.opacity(0.18), text: .secondary)
+                    }
                 }
+                .frame(minWidth: 78)
                 Button(action: findPrevious) { Image(systemName: "chevron.up") }
                     .buttonStyle(.borderless)
                     .help("Previous Match (⇧⌘G)")
@@ -871,19 +944,20 @@ struct EditorView: View {
                 Button(action: closeFindBar) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
                     .foregroundColor(.secondary)
+                    .help("Close (Esc)")
             }
+            if showReplace {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.2.squarepath")
-                    .foregroundColor(.secondary)
-                    .frame(width: 16)
+                Color.clear.frame(width: 16, height: 1)
                 TextField("Replace", text: $replaceText)
                     .textFieldStyle(.roundedBorder)
                     .focused($isReplaceFieldFocused)
                     .onSubmit { replaceCurrent() }
                 Button("Replace") { replaceCurrent() }
-                    .tint(AppTheme.tealSUI)
-                Button("All") { replaceAll() }
-                    .tint(AppTheme.tealSUI)
+                    .tint(AppTheme.accentTextSUI)
+                Button("Replace All") { replaceAll() }
+                    .tint(AppTheme.accentTextSUI)
+            }
             }
         }
         .padding(.horizontal, 12)
@@ -907,10 +981,10 @@ struct EditorView: View {
         .help(help)
     }
     
-    private func findBadge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption.monospacedDigit())
-            .foregroundColor(.white)
+    private func findBadge(_ label: String, color: Color, text: Color) -> some View {
+        Text(label)
+            .font(.caption.weight(.medium).monospacedDigit())
+            .foregroundColor(text)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(color, in: Capsule())
@@ -986,18 +1060,24 @@ struct EditorView: View {
         // so typing and caret moves re-render just those labels — not this whole bar
         // (and its Transform menu) or the editor view around it.
         // Each step drops the least useful items until the bar fits; shortcuts stay in tooltips.
+        // The shortcut badges go before any control does, starting with the ones that are
+        // easiest to guess (Esc, ⌘↩); ⌘S on Save stays longest.
         ViewThatFits(in: .horizontal) {
-            bottomBarHStack(showStats: true,  showKeyboard: true,  showBadges: true,  showCursor: true)
-            bottomBarHStack(showStats: false, showKeyboard: true,  showBadges: true,  showCursor: true)
-            bottomBarHStack(showStats: false, showKeyboard: false, showBadges: true,  showCursor: true)
-            bottomBarHStack(showStats: false, showKeyboard: false, showBadges: false, showCursor: true)
-            bottomBarHStack(showStats: false, showKeyboard: false, showBadges: false, showCursor: false)
+            bottomBarHStack(showStats: true,  showFormat: true,  showKeyboard: true,  badges: .all,     showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: true,  showKeyboard: true,  badges: .all,     showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: true,  showKeyboard: true,  badges: .primary, showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: true,  showKeyboard: true,  badges: .none,    showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: false, showKeyboard: true,  badges: .none,    showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: false, showKeyboard: false, badges: .none,    showCursor: true)
+            bottomBarHStack(showStats: false, showFormat: false, showKeyboard: false, badges: .none,    showCursor: false)
         }
         .frame(height: 36)
     }
 
+    private enum BarBadges { case all, primary, none }
+
     @ViewBuilder
-    private func bottomBarHStack(showStats: Bool, showKeyboard: Bool, showBadges: Bool, showCursor: Bool) -> some View {
+    private func bottomBarHStack(showStats: Bool, showFormat: Bool, showKeyboard: Bool, badges: BarBadges, showCursor: Bool) -> some View {
         HStack(spacing: 0) {
             // Left: read-only status, then the document menus.
             if showCursor {
@@ -1013,7 +1093,7 @@ struct EditorView: View {
             }
 
             HStack(spacing: 6) {
-                if showKeyboard {
+                if showFormat {
                     DocumentFormatMenu(
                         status: viewModel.status,
                         onIndentation: setIndentation,
@@ -1022,26 +1102,25 @@ struct EditorView: View {
                     )
                 }
 
-                // Plain text that nobody chose isn't worth the space; any real language is.
-                if viewModel.currentLanguage != "plaintext" || viewModel.languageIsManual {
-                    Button(action: showLanguageMenu) {
-                        BarChipLabel(title: currentLanguageLabel, dot: Self.languageColor(viewModel.currentLanguage), hovered: hoverLanguage)
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .onHover { hoverLanguage = $0 }
-                    .background(GeometryReader { geo in
-                        Color.clear
-                            .onAppear { languageChipFrame = geo.frame(in: .global) }
-                            .onChange(of: geo.frame(in: .global)) { _, frame in languageChipFrame = frame }
-                    })
-                    .help(viewModel.languageIsManual ? "Language" : "Language (detected)")
+                // Always shown, Plain Text included, so the bar keeps the same layout from one
+                // document to the next and the language is always one click away.
+                Button(action: showLanguageMenu) {
+                    BarChipLabel(title: currentLanguageLabel, dot: Self.languageColor(viewModel.currentLanguage), hovered: hoverLanguage)
                 }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .onHover { hoverLanguage = $0 }
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { languageChipFrame = geo.frame(in: .global) }
+                        .onChange(of: geo.frame(in: .global)) { _, frame in languageChipFrame = frame }
+                })
+                .help(viewModel.languageIsManual ? "Language" : "Language (detected)")
 
                 // An AppKit menu rather than a SwiftUI Menu: SwiftUI can't open a Menu from code,
                 // and ⌘T has to.
                 Button(action: showTransformMenu) {
-                    BarChipLabel(title: "Transform", systemImage: "wand.and.stars", tint: AppTheme.tealSUI, hovered: hoverTransform)
+                    BarChipLabel(title: "Transform", systemImage: "wand.and.stars", tint: AppTheme.accentTextSUI, hovered: hoverTransform)
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -1053,7 +1132,8 @@ struct EditorView: View {
                 })
                 .help("Transform text (⌘T)")
             }
-            .padding(.horizontal, 6)
+            .padding(.leading, showCursor ? 6 : 10)
+            .padding(.trailing, 6)
 
             Spacer(minLength: 0)
 
@@ -1062,11 +1142,11 @@ struct EditorView: View {
                 Button {
                     settings.wordWrap.toggle()
                 } label: {
-                    barIcon("arrow.down.and.line.horizontal.and.arrow.up", active: settings.wordWrap, hovered: hoverWordWrap)
+                    barIcon("text.append", active: settings.wordWrap, hovered: hoverWordWrap)
                 }
                 .buttonStyle(.plain)
                 .onHover { hoverWordWrap = $0 }
-                .help(settings.wordWrap ? "Word Wrap: On" : "Word Wrap: Off")
+                .help(settings.wordWrap ? "Word Wrap: On (⌥Z)" : "Word Wrap: Off (⌥Z)")
 
                 if showKeyboard {
                     Button {
@@ -1075,14 +1155,16 @@ struct EditorView: View {
                         barIcon("keyboard", active: showShortcuts, hovered: hoverKeyboard)
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showShortcuts, arrowEdge: .top) {
-                        ShortcutsPopover()
-                    }
                     .onHover { hoverKeyboard = $0 }
-                    .help("Keyboard shortcuts")
+                    .help("Keyboard Shortcuts")
                 }
             }
             .padding(.horizontal, 8)
+            // On the group rather than the keyboard button, which narrow windows drop: the
+            // palette's Show Keyboard Shortcuts has to work at any width.
+            .popover(isPresented: $showShortcuts, arrowEdge: .top) {
+                ShortcutsPopover()
+            }
 
             BarDivider()
 
@@ -1090,7 +1172,7 @@ struct EditorView: View {
                 // Hiding never loses anything: the hotkey brings the text back, and it goes to
                 // history if something replaces it.
                 Button(action: cancelEditor) {
-                    BarActionLabel(title: "Hide", shortcut: showBadges ? "Esc" : nil, hovered: hoverCancel)
+                    BarActionLabel(title: "Hide", shortcut: badges == .all ? "Esc" : nil, hovered: hoverCancel)
                 }
                 .help(viewModel.isScratch
                       ? "Hide the scratch pad — it comes back where you left it (Esc)"
@@ -1102,22 +1184,22 @@ struct EditorView: View {
                 Button {
                     onSaveAndPaste()
                 } label: {
-                    BarActionLabel(title: "Paste", shortcut: showBadges ? "⌘↩" : nil, hovered: hoverPaste)
+                    BarActionLabel(title: "Paste", shortcut: badges == .all ? "⌘↩" : nil, hovered: hoverPaste)
                 }
                 .buttonStyle(.plain)
                 .onHover { hoverPaste = $0 }
-                .help("Copy, close, and paste into the app you came from (⌘↩)")
+                .help("Paste into \(AppDelegate.shared?.previousAppName ?? "the app you came from") (⌘↩)")
 
                 // Save is the primary action, so it gets the accent fill.
                 Button {
                     onSave()
                 } label: {
-                    BarPrimaryActionLabel(title: "Save", shortcut: showBadges ? "⌘S" : nil, hovered: hoverSave)
+                    BarPrimaryActionLabel(title: "Save", shortcut: badges != .none ? "⌘S" : nil, hovered: hoverSave)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("s", modifiers: .command)
                 .onHover { hoverSave = $0 }
-                .help("Copy to clipboard and close (⌘S)")
+                .help("Save to Clipboard and hide (⌘S)")
             }
             .padding(.leading, 8)
             .padding(.trailing, 10)
@@ -1127,7 +1209,7 @@ struct EditorView: View {
     private func barIcon(_ systemName: String, active: Bool, hovered: Bool) -> some View {
         Image(systemName: systemName)
             .font(.system(size: 11))
-            .foregroundColor(active ? AppTheme.tealSUI : .secondary)
+            .foregroundColor(active ? AppTheme.accentTextSUI : .secondary)
             .frame(width: 24, height: 20)
             .background(hovered ? Color.secondary.opacity(0.12) : Color.clear)
             .cornerRadius(5)
@@ -1203,7 +1285,7 @@ struct EditorView: View {
     private func findNext() {
         guard let tv = textView else { return }
         guard let regex = buildSearchRegex() else {
-            if !showFindBar { showFindBar = true; isFindFieldFocused = true }
+            if !showFindBar { openFind(replace: false) }
             return
         }
         let string = tv.string
@@ -1226,7 +1308,7 @@ struct EditorView: View {
     private func findPrevious() {
         guard let tv = textView else { return }
         guard let regex = buildSearchRegex() else {
-            if !showFindBar { showFindBar = true; isFindFieldFocused = true }
+            if !showFindBar { openFind(replace: false) }
             return
         }
         let string = tv.string
@@ -1533,8 +1615,43 @@ struct EditorView: View {
         onDiscard()
     }
 
+    /// ⌘F / ⌥⌘F: opens Find (with Replace for ⌥⌘F), or focuses it if it's already open.
+    /// A short single-line selection becomes the search.
+    private func openFind(replace: Bool) {
+        if let tv = textView {
+            let sel = tv.selectedRange()
+            let selected = (tv.string as NSString).substring(with: sel)
+            if sel.length > 0, sel.length <= 200, !selected.contains("\n") {
+                findText = useRegex ? NSRegularExpression.escapedPattern(for: selected) : selected
+            }
+            findAnchor = sel.location
+        }
+        if replace { showReplace = true }
+        showFindBar = true
+        if replace && !findText.isEmpty { isReplaceFieldFocused = true } else { isFindFieldFocused = true }
+        highlightMatches()
+        // Focus lands after SwiftUI adds the field; select its text so typing replaces it.
+        DispatchQueue.main.async {
+            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor !== textView { editor.selectAll(nil) }
+        }
+    }
+
+    /// As you type a search, the first match at or after where you started becomes current,
+    /// like Xcode and VS Code — so "1 of 4" shows straight away and Return goes to the next.
+    private func selectFirstMatchFromAnchor() {
+        guard let tv = textView, !matchRanges.isEmpty else { return }
+        let target = matchRanges.first(where: { $0.location >= findAnchor }) ?? matchRanges[0]
+        (tv as? MangleTextView)?.collapseMultipleSelections()
+        tv.setSelectedRange(target)
+        tv.scrollRangeToVisible(target)
+        updateCurrentMatch(for: target)
+    }
+
     private func closeFindBar() {
         showFindBar = false
+        showReplace = false
+        // The field had focus; without this nothing does once it's gone, and typing is lost.
+        if let tv = textView { tv.window?.makeFirstResponder(tv) }
         // findText and the find options are intentionally kept — they're restored next time Find opens.
         replaceText = ""
         matchCount = 0
@@ -1555,12 +1672,7 @@ struct EditorView: View {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let languageItem = NSMenuItem(title: "Language: \(currentLanguageLabel)", action: nil, keyEquivalent: "")
-        languageItem.image = Self.languageDotImage(viewModel.currentLanguage)
-        languageItem.submenu = languageMenu(fittingAbove: chip)
-        menu.addItem(languageItem)
-        menu.addItem(.separator())
-
+        // Language lives on its own chip beside this one, not in here.
         // Sections are submenus so the menu stays short enough to open within the window;
         // a lone command (Format Code) sits at the top level.
         for section in transformSections {
@@ -1705,13 +1817,15 @@ struct EditorView: View {
         let undoManager = textView?.undoManager
         let status = viewModel.status
         var commands: [EditorCommand] = [
-            EditorCommand(title: "Save to Clipboard", section: "File", shortcut: "⌘S", run: onSave),
-            EditorCommand(title: "Save and Paste", section: "File", shortcut: "⌘↩", run: onSaveAndPaste),
-            EditorCommand(title: "Copy to Clipboard", section: "File", run: copyDocument),
+            EditorCommand(title: "Save to Clipboard", section: "File", shortcut: "⌘S", keywords: ["copy"], run: onSave),
+            EditorCommand(title: "Paste into \(AppDelegate.shared?.previousAppName ?? "Previous App")", section: "File", shortcut: "⌘↩",
+                          key: "File/Save and Paste", run: onSaveAndPaste),
+            EditorCommand(title: "Copy Without Closing", section: "File", detail: "Copies the text, keeps the editor open",
+                          key: "File/Copy to Clipboard", keywords: ["clipboard"], run: copyDocument),
             EditorCommand(title: "Revert to Original", section: "File", isEnabled: viewModel.isDirty && !viewModel.isScratch,
                           detail: viewModel.isScratch ? "Not available for scratch pads" : (viewModel.isDirty ? nil : "No changes yet"),
                           run: revertToOriginal),
-            EditorCommand(title: "New Scratch", section: "File", shortcut: "⌘N", run: onNewScratch),
+            EditorCommand(title: "New Scratch Pad", section: "File", shortcut: "⌘N", run: onNewScratch),
             EditorCommand(title: viewModel.isScratch ? "Discard Scratch Pad" : "Discard Edit", section: "File", shortcut: "⌥⌘W",
                           key: "File/Discard", run: discardDocument),
             EditorCommand(title: "Clear Scratch Pad", section: "File", isEnabled: viewModel.isScratch && !viewModel.text.isEmpty,
@@ -1749,16 +1863,8 @@ struct EditorView: View {
             EditorCommand(title: "Copy JSON Path", section: "JSON", shortcut: "⌥⇧⌘C",
                           isEnabled: viewModel.currentLanguage == "json",
                           detail: viewModel.currentLanguage == "json" ? nil : "JSON documents only", run: copyJSONPath),
-            EditorCommand(title: "Find", section: "Find", shortcut: "⌘F") {
-                showFindBar = true
-                isFindFieldFocused = true
-                highlightMatches()
-            },
-            EditorCommand(title: "Replace", section: "Find") {
-                showFindBar = true
-                isReplaceFieldFocused = true
-                highlightMatches()
-            },
+            EditorCommand(title: "Find", section: "Find", shortcut: "⌘F") { openFind(replace: false) },
+            EditorCommand(title: "Replace", section: "Find", shortcut: "⌥⌘F") { openFind(replace: true) },
             EditorCommand(title: "Replace All", section: "Find", isEnabled: !findText.isEmpty,
                           detail: findText.isEmpty ? "Search for something first" : "“\(findText.prefix(30))” → “\(replaceText.prefix(30))”",
                           run: replaceAll),
@@ -2306,7 +2412,14 @@ final class MangleTextView: NSTextView {
     
     var findRanges: [NSRange] = [] { didSet { refreshTransientHighlights() } }
     /// The match Find last moved to — drawn stronger than the other matches.
-    var currentFindRange: NSRange? { didSet { if currentFindRange != oldValue { refreshTransientHighlights() } } }
+    var currentFindRange: NSRange? {
+        didSet {
+            guard currentFindRange != oldValue else { return }
+            refreshTransientHighlights()
+            updateSelectionStyle()
+            needsDisplay = true   // the outline
+        }
+    }
     var bracketRanges: [NSRange] = [] { didSet { refreshTransientHighlights() } }
     
     /// This document's indentation (detected on load, changeable from the status bar).
@@ -2328,12 +2441,14 @@ final class MangleTextView: NSTextView {
         let len = (textStorage?.length ?? 0)
         lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: len))
         let isDark = self.isDark
-        let findColor = AppTheme.teal.withAlphaComponent(0.28)
+        // Other matches are a quiet tint; the current one is drawn as the selection (see
+        // `updateSelectionStyle`), solid teal, so it's obvious which one ⌘G moves from.
+        let findColor = AppTheme.teal.withAlphaComponent(isDark ? 0.22 : 0.25)
         for r in findRanges where NSMaxRange(r) <= len {
             lm.addTemporaryAttribute(.backgroundColor, value: findColor, forCharacterRange: r)
         }
-        if let current = currentFindRange, NSMaxRange(current) <= len {
-            lm.addTemporaryAttribute(.backgroundColor, value: AppTheme.teal.withAlphaComponent(isDark ? 0.7 : 0.55), forCharacterRange: current)
+        if let current = currentFindRange, NSMaxRange(current) <= len, current != selectedRange() {
+            lm.addTemporaryAttribute(.backgroundColor, value: AppTheme.teal.withAlphaComponent(0.6), forCharacterRange: current)
         }
         let bracketColor = isDark
             ? NSColor(red: 0.3, green: 0.6, blue: 0.6, alpha: 0.45)
@@ -2507,6 +2622,8 @@ final class MangleTextView: NSTextView {
             updateSelectionStyle()
             needsDisplay = true
             enclosingScrollView?.verticalRulerView?.needsDisplay = true
+        } else if currentFindRange != nil {
+            updateSelectionStyle()
         }
         if !isUpdatingMultiSelection && !extraCarets.isEmpty {
             extraCarets = []
@@ -2653,12 +2770,39 @@ final class MangleTextView: NSTextView {
         return NSRect(x: fragment.minX + x + origin.x, y: fragment.minY + origin.y, width: 2, height: fragment.height)
     }
     
+    // MARK: Current find match
+
+    /// A teal outline round the current Find match. The fill alone disappears under the
+    /// selection, which AppKit greys out while the Find field has focus.
+    private func drawCurrentFindOutline(in dirtyRect: NSRect) {
+        guard let range = currentFindRange, let lm = layoutManager, let tc = textContainer,
+              NSMaxRange(range) <= (textStorage?.length ?? 0) else { return }
+        let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let origin = textContainerOrigin
+        AppTheme.teal.setStroke()
+        lm.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: tc) { rect, _ in
+            let r = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -1, dy: 0.5)
+            guard r.intersects(dirtyRect) else { return }
+            let path = NSBezierPath(roundedRect: r, xRadius: 3, yRadius: 3)
+            path.lineWidth = 1.5
+            path.stroke()
+        }
+    }
+
     // MARK: Current line highlight
     
+    /// The band behind the caret's line — every row of it when the line wraps.
     func currentLineRect() -> NSRect? {
-        guard layoutManager != nil, showsCurrentLine, !hidesCaret, !hasMultipleSelections, selectedRange().length == 0,
+        guard let lm = layoutManager, showsCurrentLine, !hidesCaret, !hasMultipleSelections, selectedRange().length == 0,
               let caret = caretRect(at: selectedRange().location) else { return nil }
-        return NSRect(x: 0, y: caret.minY, width: bounds.width, height: caret.height)
+        let text = string as NSString
+        let line = text.lineRange(for: NSRange(location: min(selectedRange().location, text.length), length: 0))
+        let glyphs = lm.glyphRange(forCharacterRange: line, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return NSRect(x: 0, y: caret.minY, width: bounds.width, height: caret.height) }
+        let first = lm.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let last = lm.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+        let top = first.minY + textContainerOrigin.y
+        return NSRect(x: 0, y: top, width: bounds.width, height: last.maxY + textContainerOrigin.y - top)
     }
     
     override func drawBackground(in rect: NSRect) {
@@ -2918,10 +3062,36 @@ final class MangleTextView: NSTextView {
 
     // MARK: Indent Guides
 
+    /// Grey hint text drawn while the document is empty (the scratch pad's).
+    var placeholder: String? { didSet { if placeholder != oldValue { needsDisplay = true } } }
+    private var placeholderShown = false
+
+    override func didChangeText() {
+        super.didChangeText()
+        // Typing only redraws around the caret, which would leave the rest of the hint behind.
+        if placeholder != nil, string.isEmpty != placeholderShown { needsDisplay = true }
+    }
+
+    private func drawPlaceholder() {
+        placeholderShown = placeholder != nil && string.isEmpty
+        guard placeholderShown, let placeholder, let container = textContainer else { return }
+        let font = typingAttributes[.font] as? NSFont ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let origin = NSPoint(x: textContainerOrigin.x + container.lineFragmentPadding, y: textContainerOrigin.y)
+        let width = bounds.width - origin.x - textContainerInset.width - container.lineFragmentPadding
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 2
+        NSAttributedString(string: placeholder, attributes: [
+            .font: font, .foregroundColor: NSColor.placeholderTextColor, .paragraphStyle: style,
+        ]).draw(with: NSRect(x: origin.x, y: origin.y, width: max(width, 50), height: 400),
+                options: [.usesLineFragmentOrigin])
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        drawPlaceholder()
         drawIndentGuides(in: dirtyRect)
         drawFoldPlaceholders(in: dirtyRect)
+        drawCurrentFindOutline(in: dirtyRect)
         if !extraCarets.isEmpty {
             insertionPointColor.setFill()
             for location in extraCarets {
@@ -2986,14 +3156,19 @@ final class MangleTextView: NSTextView {
         enclosingScrollView?.verticalRulerView?.needsDisplay = true
     }
     
-    /// The spotlight stands in for the selection highlight while it's up.
+    /// The spotlight stands in for the selection highlight while it's up, and the current
+    /// Find match draws the selection as solid teal.
     private func updateSelectionStyle() {
         if normalSelectedTextAttributes == nil { normalSelectedTextAttributes = selectedTextAttributes }
+        let showsFindMatch = currentFindRange != nil && currentFindRange == selectedRange()
         if spotlightRange != nil {
             selectedTextAttributes = [.backgroundColor: NSColor.clear]
+        } else if showsFindMatch {
+            selectedTextAttributes = [.backgroundColor: AppTheme.teal, .foregroundColor: AppTheme.onTeal]
         } else if let normal = normalSelectedTextAttributes {
             selectedTextAttributes = normal
         }
+        refreshTransientHighlights()
     }
     
     static let spotlightDimming: CGFloat = 0.75
@@ -3320,6 +3495,8 @@ struct CustomTextEditor: NSViewRepresentable {
     var isPresenting = false
     /// Off while presenting unless asked for (fold chevrons stay either way).
     var showsLineNumbers = true
+    /// Hint shown while the document is empty.
+    var placeholder: String? = nil
     var onTextViewReady: ((NSTextView) -> Void)?
     /// Called with the generation once its text is in the text view.
     var onLoadApplied: ((Int) -> Void)?
@@ -3355,6 +3532,7 @@ struct CustomTextEditor: NSViewRepresentable {
         textStorage.highlightDelegate = coordinator
         
         let layoutManager = NSLayoutManager()
+        layoutManager.typesetter = HangingIndentTypesetter()
         // Lay out only what's on screen instead of the whole document up to the viewport.
         layoutManager.allowsNonContiguousLayout = true
         textStorage.addLayoutManager(layoutManager)
@@ -3449,6 +3627,7 @@ struct CustomTextEditor: NSViewRepresentable {
             coordinator.rulerView?.needsDisplay = true
         }
         textView.isPresenting = isPresenting
+        textView.placeholder = placeholder
         
         let newFont = editorFont.nsFont(size: fontSize)
         let fontChanged = coordinator.rulerView?.fontSize != fontSize
@@ -3575,7 +3754,7 @@ struct CustomTextEditor: NSViewRepresentable {
         func applyThemeColors(to textView: NSTextView, isDark: Bool) {
             let themeBG = highlightr?.theme.themeBackgroundColor
             textView.backgroundColor = themeBG ?? (isDark ? AppTheme.editorDarkBG : .textBackgroundColor)
-            let caret = isDark ? AppTheme.teal : NSColor(AppTheme.tealSUI)
+            let caret = isDark ? AppTheme.teal : AppTheme.accentTextLight
             if let mtv = textView as? MangleTextView { mtv.caretColor = caret } else { textView.insertionPointColor = caret }
         }
         
@@ -4369,11 +4548,11 @@ struct BarPrimaryActionLabel: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
                 .fontWeight(.medium)
-                .foregroundColor(AppTheme.tealSUI)
+                .foregroundColor(AppTheme.accentTextSUI)
             if let shortcut {
                 Text(shortcut)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(AppTheme.tealSUI.opacity(0.6))
+                    .foregroundColor(AppTheme.accentTextSUI.opacity(0.7))
             }
         }
         .font(.system(size: 12))
@@ -4538,110 +4717,129 @@ private struct TextStatsLabel: View {
 // MARK: - Shortcuts Popover
 
 private struct ShortcutsPopover: View {
-    private let sections: [(title: String, shortcuts: [(keys: String, action: String)])] = [
+    /// Keys are written as macOS menus write them (⌃⌥⇧⌘ order, no spaces); alternatives are
+    /// separate entries. Names match the command palette's, so either can be searched for.
+    private let sections: [(title: String, shortcuts: [(keys: [String], action: String)])] = [
         ("General", [
-            ("⌘ K  ⌘ ⇧ P", "Command palette"),
-            ("⌘ S",        "Save to clipboard"),
-            ("⌘ ↩",        "Save and paste into previous app"),
-            ("⌘ N",        "New scratch pad"),
-            ("Esc  ⌘ W",   "Hide editor"),
-            ("⌥ ⌘ W",      "Discard and hide editor"),
+            (["⌘K", "⇧⌘P"], "Command Palette"),
+            (["⌘S"],        "Save to Clipboard"),
+            (["⌘↩"],        "Paste into Previous App"),
+            (["⌘N"],        "New Scratch Pad"),
+            (["Esc", "⌘W"], "Hide Editor"),
+            (["⌥⌘W"],       "Discard Edit"),
         ]),
         ("Editing", [
-            ("⌘ Z",        "Undo"),
-            ("⌘ ⇧ Z",      "Redo"),
-            ("⌘ /",        "Toggle comment"),
-            ("⌘ ⇧ D",      "Duplicate line"),
-            ("⌘ ⇧ K",      "Delete line"),
-            ("⌥ ↑",        "Move line up"),
-            ("⌥ ↓",        "Move line down"),
-            ("⌘ ⌫",        "Delete to line start"),
-            ("Tab",        "Indent"),
-            ("⇧ Tab",      "Unindent"),
-            ("⌘ ]",        "Indent lines"),
-            ("⌘ [",        "Outdent lines"),
+            (["⌘Z"],        "Undo"),
+            (["⇧⌘Z"],       "Redo"),
+            (["⌘/"],        "Toggle Comment"),
+            (["⇧⌘D"],       "Duplicate Line"),
+            (["⇧⌘K"],       "Delete Line"),
+            (["⌥↑"],        "Move Line Up"),
+            (["⌥↓"],        "Move Line Down"),
+            (["⌘⌫"],        "Delete to Line Start"),
+            (["Tab"],       "Indent"),
+            (["⇧Tab"],      "Outdent"),
+            (["⌘]"],        "Indent Lines"),
+            (["⌘["],        "Outdent Lines"),
         ]),
         ("Selection", [
-            ("⌘ A",        "Select all"),
-            ("⌘ L",        "Select line"),
-            ("⌘ D",        "Select next occurrence"),
-            ("⌃ ⌘ G",      "Select all occurrences"),
-            ("⌥ ⇧ ↑",      "Expand selection"),
-            ("⌥ ⇧ ↓",      "Shrink selection"),
-            ("⌥ ⌘ ↑",      "Add cursor above"),
-            ("⌥ ⌘ ↓",      "Add cursor below"),
+            (["⌘A"],        "Select All"),
+            (["⌘L"],        "Select Line"),
+            (["⌘D"],        "Select Next Occurrence"),
+            (["⌃⌘G"],       "Select All Occurrences"),
+            (["⌥⇧↑"],       "Expand Selection"),
+            (["⌥⇧↓"],       "Shrink Selection"),
+            (["⌥⌘↑"],       "Add Cursor Above"),
+            (["⌥⌘↓"],       "Add Cursor Below"),
         ]),
         ("Find & Navigate", [
-            ("⌘ F",        "Find & replace"),
-            ("⌘ G",        "Find next"),
-            ("⌘ ⇧ G",      "Find previous"),
-            ("⌘ E",        "Use selection for find"),
-            ("⌃ G",        "Go to line"),
+            (["⌘F"],        "Find"),
+            (["⌥⌘F"],       "Replace"),
+            (["⌘G"],        "Find Next"),
+            (["⇧⌘G"],       "Find Previous"),
+            (["⌘E"],        "Use Selection for Find"),
+            (["⌃G"],        "Go to Line"),
         ]),
         ("View", [
-            ("⌘ =",        "Increase font size"),
-            ("⌘ −",        "Decrease font size"),
-            ("⌘ 0",        "Reset font size"),
-            ("⌥ Z",        "Toggle word wrap"),
-            ("⌥ ⌘ P",      "Presentation mode"),
+            (["⌘="],        "Zoom In"),
+            (["⌘−"],        "Zoom Out"),
+            (["⌘0"],        "Reset Zoom"),
+            (["⌥Z"],        "Word Wrap"),
+            (["⌥⌘P"],       "Start Presenting"),
         ]),
         ("Window", [
-            ("⌃ ⌘ ← → ↑ ↓", "Move window"),
-            ("⌃ ⇧ ⌘ ←",    "Move window further"),
-            ("⌃ ⌘ =",      "Make window bigger"),
-            ("⌃ ⌘ −",      "Make window smaller"),
-            ("⌘ K  size 60", "Window size or place"),
+            (["⌃⌘←→↑↓"],    "Move Window"),
+            (["⌃⇧⌘←"],      "Move Window Further"),
+            (["⌃⌘="],       "Make Window Bigger"),
+            (["⌃⌘−"],       "Make Window Smaller"),
+            (["⌘K size 60"], "Window Size or Place"),
         ]),
         ("Folding & JSON", [
-            ("⌥ ⌘ ←",      "Fold block"),
-            ("⌥ ⌘ →",      "Unfold block"),
-            ("⌥ ⇧ ⌘ ←",    "Fold all"),
-            ("⌥ ⇧ ⌘ →",    "Unfold all"),
-            ("⌥ ⇧ ⌘ C",    "Copy JSON path"),
+            (["⌥⌘←"],       "Fold"),
+            (["⌥⌘→"],       "Unfold"),
+            (["⌥⇧⌘←"],      "Fold All"),
+            (["⌥⇧⌘→"],      "Unfold All"),
+            (["⌥⇧⌘C"],      "Copy JSON Path"),
         ]),
         ("Transform", [
-            ("⌘ T",        "Open Transform menu"),
-            ("⌘ ⇧ F",      "Format code"),
-            ("⌘ ⇧ T",      "Trim whitespace"),
-            ("⌘ ⇧ L",      "Lowercase"),
-            ("⌘ ⇧ U",      "Uppercase"),
-            ("⌘ ⇧ N",      "Normalize indentation"),
+            (["⌘T"],        "Transform Menu"),
+            (["⇧⌘F"],       "Format Code"),
+            (["⇧⌘T"],       "Trim Whitespace"),
+            (["⇧⌘L"],       "lowercase"),
+            (["⇧⌘U"],       "UPPERCASE"),
+            (["⇧⌘N"],       "Normalize Indentation"),
         ]),
     ]
     
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(sections, id: \.title) { section in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(section.title)
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(AppTheme.tealSUI)
-                            .textCase(.uppercase)
-                        
-                        // The list is static, so position is a stable identity (actions and keys can repeat).
-                        ForEach(section.shortcuts.indices, id: \.self) { index in
-                            let shortcut = section.shortcuts[index]
-                            HStack(spacing: 0) {
-                                Text(shortcut.action)
-                                    .font(.callout)
-                                    .foregroundColor(.primary)
-                                Spacer()
-                                Text(shortcut.keys)
-                                    .font(.callout.monospaced())
-                                    .foregroundColor(.secondary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Color(nsColor: AppTheme.controlBG), in: RoundedRectangle(cornerRadius: 5))
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Keyboard Shortcuts")
+                    .font(.headline)
+                Spacer()
+                Text("⌘K searches them all")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+            Divider()
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(sections, id: \.title) { section in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(section.title)
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundColor(AppTheme.accentTextSUI)
+                                .textCase(.uppercase)
+                            
+                            // The list is static, so position is a stable identity (actions and keys can repeat).
+                            ForEach(section.shortcuts.indices, id: \.self) { index in
+                                let shortcut = section.shortcuts[index]
+                                HStack(spacing: 4) {
+                                    Text(shortcut.action)
+                                        .font(.callout)
+                                        .foregroundColor(.primary)
+                                    Spacer(minLength: 8)
+                                    ForEach(shortcut.keys, id: \.self) { key in
+                                        Text(key)
+                                            .font(.callout)
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color(nsColor: AppTheme.controlBG), in: RoundedRectangle(cornerRadius: 5))
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                .padding(16)
             }
-            .padding(16)
         }
-        .frame(width: 280, height: 520)
+        .frame(width: 300, height: 520)
     }
 }
 

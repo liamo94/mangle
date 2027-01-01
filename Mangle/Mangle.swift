@@ -45,6 +45,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// The app that was frontmost when the editor/history opened — Save & Paste returns to it,
     /// and so does focus when the last Mangle window hides.
     private var previousApp: NSRunningApplication?
+    /// Where Paste (⌘↩) will go, for its tooltip.
+    var previousAppName: String? { previousApp?.isTerminated == false ? previousApp?.localizedName : nil }
     /// The last other app to come to the front. Opening Mangle from Spotlight or Raycast
     /// activates it before it shows anything, so by then it's frontmost itself.
     private var lastOtherApp: NSRunningApplication?
@@ -274,9 +276,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         menu.addItem(recentItem)
         
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Mangle", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         
         statusItem?.menu = menu
     }
@@ -741,8 +743,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         historyManager.clearHistory()
     }
     
-    /// ⌘,: opens Settings, or closes it (dropping unsaved changes, like Cancel) when it's
-    /// already in front — a sheet over it, like Clear History's confirmation, counts too.
+    /// ⌘,: opens Settings, or closes it when it's already in front — a sheet over it, like Clear History's confirmation, counts too.
     func toggleSettings() {
         if let window = settingsWindow, window.isVisible,
            NSApp.keyWindow === window || NSApp.keyWindow?.sheetParent === window {
@@ -759,7 +760,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         closeHistory()
         
         if let window = settingsWindow {
-            // Fresh view each time so edits abandoned with Cancel don't linger in @State.
+            // Fresh view each time, so a half-typed history limit doesn't linger in @State.
             let screen = screenAtCursor()
             window.setContentSize(settingsContentSize(on: screen))
             window.contentView = NSHostingView(rootView: ScrollView { SettingsView() })
@@ -803,10 +804,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Like the editor: open on the current Space (or over a full-screen app), not the
         // Space Settings was last shown on.
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        // Settings previews the appearance before Save; closing any other way drops the preview.
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-            SettingsManager.shared.applyAppearance()
-        }
         
         self.settingsWindow = window
         bringSettingsForward(window)
@@ -878,7 +875,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         hotKeyID1.id = 1
         let status1 = RegisterEventHotKey(settings.editorShortcut.keyCode, settings.editorShortcut.modifiers, hotKeyID1, GetApplicationEventTarget(), 0, &hotKeyRef)
         if status1 != noErr {
-            DispatchQueue.main.async { self.showToast("⚠️ Edit Selection shortcut conflict") }
+            DispatchQueue.main.async { self.showToast("Edit Selection shortcut is already in use") }
         }
         
         var hotKeyID2 = EventHotKeyID()
@@ -886,7 +883,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         hotKeyID2.id = 2
         let status2 = RegisterEventHotKey(settings.historyShortcut.keyCode, settings.historyShortcut.modifiers, hotKeyID2, GetApplicationEventTarget(), 0, &historyHotKeyRef)
         if status2 != noErr {
-            DispatchQueue.main.async { self.showToast("⚠️ History shortcut conflict") }
+            DispatchQueue.main.async { self.showToast("History shortcut is already in use") }
         }
         
         var hotKeyID3 = EventHotKeyID()
@@ -894,7 +891,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         hotKeyID3.id = 3
         let status3 = RegisterEventHotKey(settings.scratchShortcut.keyCode, settings.scratchShortcut.modifiers, hotKeyID3, GetApplicationEventTarget(), 0, &scratchHotKeyRef)
         if status3 != noErr {
-            DispatchQueue.main.async { self.showToast("⚠️ Scratch Pad shortcut conflict") }
+            DispatchQueue.main.async { self.showToast("Scratch Pad shortcut is already in use") }
         }
     }
     
@@ -1585,10 +1582,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     }
     
     /// Window sizes are kept across launches; positions are kept by `windowDidMove`.
+    /// Stored as the content size, which is what the windows are created with — storing the
+    /// frame made them a title bar taller on every launch.
     private func rememberSize(of window: NSWindow?, key: String) {
         guard let window else { return }
         if window === editorWindow, editorViewModel.isPresenting { return }
-        UserDefaults.standard.set(NSStringFromSize(window.frame.size), forKey: key)
+        UserDefaults.standard.set(NSStringFromSize(window.contentRect(forFrameRect: window.frame).size), forKey: key)
     }
     
     private func savedSize(key: String, default size: NSSize) -> NSSize {
