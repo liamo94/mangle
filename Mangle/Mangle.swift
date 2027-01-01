@@ -159,12 +159,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Create menu bar icon
         setupMenuBar()
         
-        // Window keys (⌃⌘ arrows, ⌃⌘= / ⌃⌘−) in the editor and History, then History's own
-        // keys (see `HistoryView.handleKey`).
+        // Window keys (⌃⌘ and ⌃⇧⌘ arrows, ⌃⌘= / ⌃⌘−) in the editor and History, then History's
+        // own keys (see `HistoryView.handleKey`).
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = event.window,
                   window === self.editorWindow || window === self.historyWindow else { return event }
             if let arrangement = WindowArrangement.forKey(event) {
+                // A held snap would race across the screens: one place a press.
+                if case .snap = arrangement, event.isARepeat { return nil }
                 self.arrange(window, arrangement, held: event.isARepeat)
                 return nil
             }
@@ -491,8 +493,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     
     // MARK: - Arranging windows from the keyboard
     
-    /// Moves or sizes the editor or History (see `WindowArrangement`). Nudges snap so a held
-    /// key keeps up; sizes and places animate, except while a key is held.
+    /// Moves or sizes the editor or History (see `WindowArrangement`). Nudges jump so a held
+    /// key keeps up; sizes, places and snaps animate, except while a key is held.
     func arrange(_ window: NSWindow, _ arrangement: WindowArrangement, held: Bool = false) {
         guard window === editorWindow || window === historyWindow, window.isVisible,
               !window.styleMask.contains(.fullScreen), !(window === editorWindow && isEnteringFullScreen) else { return }
@@ -505,6 +507,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         switch arrangement {
         case .nudge(let dx, let dy):
             frame = WindowGeometry.nudged(current, dx: dx, dy: dy, areas: NSScreen.screens.map(\.visibleFrame))
+        case .snap(let direction):
+            frame = WindowGeometry.snapped(current, direction, areas: NSScreen.screens.map(\.visibleFrame))
         case .step(let direction):
             frame = WindowGeometry.stepped(current, direction: direction, held: held, minSize: minSize, in: area)
         case .size(let size):

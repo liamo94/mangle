@@ -74,7 +74,7 @@ Press **⌃⌘N** for a notepad that keeps its text between uses. **⌘N** insid
 
 ### Window management
 
-Move and size the editor or History from the keyboard: **⌃⌘ + arrow keys** to nudge, **⌃⌘=** / **⌃⌘−** to grow or shrink. In Settings you can choose where windows open and whether they hide, stay on top, or drop behind when you click another app.
+Move and size the editor or History from the keyboard: **⌃⌘ + arrow keys** to nudge, **⌃⇧⌘ + arrow keys** to snap between the corners, the middle of each edge and the centre of the screen (and on to the next screen), **⌃⌘=** / **⌃⌘−** to grow or shrink. In Settings you can choose where windows open and whether they hide, stay on top, or drop behind when you click another app.
 
 ## Keyboard shortcuts
 
