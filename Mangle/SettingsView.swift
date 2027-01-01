@@ -428,10 +428,13 @@ struct SettingsView: View {
     // leaving dark text on a dark button, so they're rebuilt per color scheme.
     @Environment(\.colorScheme) private var colorScheme
     
-    // Every control writes straight to `settings`, so changes apply as they're made.
+    // Every control writes straight to `settings`, so changes apply as they're made — except
+    // the history limit. Lowering that drops entries (each new copy trims to it), so it's
+    // held here and applied when Settings closes: stepping 100 → 50 → 100 loses nothing.
     @State private var showClearConfirm = false
-    /// The limit field's text, kept to digits. It's applied when editing ends, so typing
-    /// "150" doesn't pass through a limit of 1.
+    /// The limit Settings shows; 0 is unlimited.
+    @State private var pendingLimit: Int
+    /// The limit field's text, kept to digits.
     @State private var limitText: String
     /// The limit to restore when Unlimited is switched back off.
     @State private var lastLimit: Int
@@ -443,6 +446,7 @@ struct SettingsView: View {
     
     init() {
         let limit = SettingsManager.shared.maxHistory > 0 ? SettingsManager.shared.maxHistory : 100
+        _pendingLimit = State(initialValue: SettingsManager.shared.maxHistory)
         _limitText = State(initialValue: String(limit))
         _lastLimit = State(initialValue: limit)
     }
@@ -544,14 +548,14 @@ struct SettingsView: View {
                             Text("Unlimited History")
                             Spacer()
                             Toggle("", isOn: Binding(
-                                get: { settings.maxHistory == 0 },
-                                set: { settings.maxHistory = $0 ? 0 : lastLimit }
+                                get: { pendingLimit == 0 },
+                                set: { pendingLimit = $0 ? 0 : lastLimit }
                             ))
                             .labelsHidden()
                         }
                         .help("Keep every entry. Pinned entries are always kept.")
                         
-                        if settings.maxHistory > 0 {
+                        if pendingLimit > 0 {
                             HStack {
                                 Text("History Limit")
                                 Spacer()
@@ -569,7 +573,7 @@ struct SettingsView: View {
                                     }
                                     .onSubmit { commitLimit() }
                                 Stepper("", value: Binding(
-                                    get: { settings.maxHistory },
+                                    get: { pendingLimit },
                                     set: { setLimit($0) }
                                 ), in: 1...999_999_999, step: 50)
                                     .labelsHidden()
@@ -707,11 +711,14 @@ struct SettingsView: View {
                 .disabled(recording != nil)
                 .hidden()
         }
-        // Lowering the limit drops entries, so that waits until Settings closes: stepping
-        // 100 → 50 → 100 shouldn't lose fifty of them.
-        .onDisappear {
-            commitLimit()
-            AppDelegate.shared?.historyManager.enforceLimit(save: true)
+        // Closing only orders the window out (SwiftUI may not send onDisappear), so listen for
+        // the close itself, and for quitting with Settings open.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            guard let window = note.object as? NSWindow, window === AppDelegate.shared?.settingsWindow else { return }
+            applyLimit()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            applyLimit()
         }
     }
     
@@ -720,15 +727,23 @@ struct SettingsView: View {
     }
     
     private func setLimit(_ limit: Int) {
-        settings.maxHistory = limit
+        pendingLimit = limit
         lastLimit = limit
         limitText = String(limit)
     }
     
-    /// Applies the typed limit. An empty field or 0 isn't a limit, so it shows the one in effect.
+    /// Takes the typed limit. An empty field or 0 isn't a limit, so it shows the one before.
     private func commitLimit() {
-        guard settings.maxHistory > 0 else { return }
-        if let n = Int(limitText), n > 0 { setLimit(n) } else { limitText = String(settings.maxHistory) }
+        guard pendingLimit > 0 else { return }
+        if let n = Int(limitText), n > 0 { setLimit(n) } else { limitText = String(pendingLimit) }
+    }
+
+    /// Saves the limit and drops what's past it. Runs when Settings closes.
+    private func applyLimit() {
+        commitLimit()
+        guard settings.maxHistory != pendingLimit else { return }
+        settings.maxHistory = pendingLimit
+        AppDelegate.shared?.historyManager.enforceLimit(save: true)
     }
     
     /// A titled card of rows, with an optional caption under it.

@@ -339,55 +339,15 @@ struct HistoryView: View {
                     // No selection binding: the list's own highlight would paint over the
                     // row's, and keys and clicks already drive `selectedEntry`.
                     List {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            let isSelected = selectedEntry?.id == entry.id
-                            // Pinned entries sit above newer ones, so label the two groups —
-                            // otherwise the times look out of order.
-                            if filter != .pinned, pinnedCount(entries) > 0, index == 0 || index == pinnedCount(entries),
-                               pinnedCount(entries) < entries.count {
-                                Text(index == 0 ? "Pinned" : "Recent")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(.secondary)
-                                    .textCase(.uppercase)
-                                    .padding(.leading, 10)
-                                    .padding(.top, index == 0 ? 2 : 8)
-                                    .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
-                                    .listRowSeparator(.hidden)
-                                    .listRowBackground(Color.clear)
-                            }
-                            HistoryEntryRow(entry: entry, meta: historyManager.meta(for: entry), isSelected: isSelected,
-                                            pasteShortcut: index < 9 ? "⌘\(index + 1)" : nil,
-                                            codeFont: settings.editorFont)
-                                .onTapGesture {
-                                    NSApp.keyWindow?.makeFirstResponder(nil)
-                                    let now = Date()
-                                    if lastTapEntry == entry.id && now.timeIntervalSince(lastTapTime) < 0.4 {
-                                        onSelectEntry(entry)
-                                    } else {
-                                        selectedEntry = entry
-                                        lastTapEntry = entry.id
-                                        lastTapTime = now
-                                    }
-                                }
-                                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                                .contextMenu {
-                                    Button("Paste") { onPaste(entry) }
-                                    Button("Copy") { copyAndClose(entry) }
-                                    Button("Edit") { onSelectEntry(entry) }
-                                    Divider()
-                                    Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {
-                                        historyManager.togglePin(entry)
-                                    }
-                                    Divider()
-                                    Button("Delete", role: .destructive) { deleteEntry(entry) }
-                                }
-                        }
-                        .onDelete { indexSet in
-                            for index in indexSet {
-                                deleteEntry(entries[index])
-                            }
+                        // Pinned entries sit above newer ones, so label the two groups —
+                        // otherwise the times look out of order. Section headers, so a header
+                        // is never part of an entry's row (a delete swipe on it deleted the entry).
+                        let pinned = pinnedCount(entries)
+                        if filter != .pinned, pinned > 0, pinned < entries.count {
+                            Section { entryRows(entries, 0..<pinned) } header: { groupHeader("Pinned") }
+                            Section { entryRows(entries, pinned..<entries.count) } header: { groupHeader("Recent") }
+                        } else {
+                            entryRows(entries, 0..<entries.count)
                         }
                     }
                     .listStyle(.plain)
@@ -406,6 +366,54 @@ struct HistoryView: View {
         .background(Color(nsColor: AppTheme.windowBG))
     }
     
+    /// The rows for `entries[range]`. ⌘1–⌘9 count from the top of the whole list.
+    private func entryRows(_ entries: [HistoryEntry], _ range: Range<Int>) -> some View {
+        let items = Array(entries.enumerated())[range].map { $0 }
+        return ForEach(items, id: \.element.id) { index, entry in
+            HistoryEntryRow(entry: entry, meta: historyManager.meta(for: entry), isSelected: selectedEntry?.id == entry.id,
+                            pasteShortcut: index < 9 ? "⌘\(index + 1)" : nil,
+                            codeFont: settings.editorFont)
+                .onTapGesture {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    let now = Date()
+                    if lastTapEntry == entry.id && now.timeIntervalSince(lastTapTime) < 0.4 {
+                        onSelectEntry(entry)
+                    } else {
+                        selectedEntry = entry
+                        lastTapEntry = entry.id
+                        lastTapTime = now
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .contextMenu {
+                    Button("Paste") { onPaste(entry) }
+                    Button("Copy") { copyAndClose(entry) }
+                    Button("Edit") { onSelectEntry(entry) }
+                    Divider()
+                    Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {
+                        historyManager.togglePin(entry)
+                    }
+                    Divider()
+                    Button("Delete", role: .destructive) { deleteEntry(entry) }
+                }
+        }
+        // Offsets into `items`, which starts at zero whatever the range.
+        .onDelete { offsets in
+            for offset in offsets { deleteEntry(items[offset].element) }
+        }
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(.secondary)
+            .textCase(.uppercase)
+            // In line with the rows' text (their inset plus padding).
+            .padding(.leading, 16)
+    }
+
     private func pinnedCount(_ entries: [HistoryEntry]) -> Int {
         entries.prefix(while: \.isPinned).count
     }

@@ -51,27 +51,27 @@ final class HangingIndentTypesetter: NSATSTypesetter {
                                       paragraphSpacingAfter: CGFloat) {
         var proposed = proposedRect
         if let layoutManager, let storage = layoutManager.textStorage, storage.length > 0 {
-            let text = storage.string as NSString
+            // `mutableString`, not `string`: bridging `string` to Swift copies the whole
+            // document, and this runs for every row laid out.
+            let text = storage.mutableString
             let charIndex = min(layoutManager.characterIndexForGlyph(at: startingGlyphIndex), text.length - 1)
-            let line = text.lineRange(for: NSRange(location: charIndex, length: 0))
-            if charIndex > line.location {
-                var columns = 0
-                var i = line.location
-                scan: while i < charIndex {
-                    switch text.character(at: i) {
-                    case 32: columns += 1
-                    case 9: columns += 4
-                    default: break scan
-                    }
-                    i += 1
-                }
-                if columns > 0, let font = storage.attribute(.font, at: line.location, effectiveRange: nil) as? NSFont {
-                    let space = (" " as NSString).size(withAttributes: [.font: font]).width
-                    // Never squeeze the text into less than half the width.
-                    let indent = min(CGFloat(columns) * space, proposed.width / 2)
-                    proposed.origin.x += indent
-                    proposed.size.width -= indent
-                }
+            // The typesetter already knows the paragraph it's laying out, so there's no need to
+            // scan a long line for its start on every row.
+            let paragraph = paragraphCharacterRange
+            let lineStart = NSLocationInRange(charIndex, paragraph)
+                ? paragraph.location
+                : text.lineRange(for: NSRange(location: charIndex, length: 0)).location
+            if charIndex > lineStart, [32, 9].contains(text.character(at: lineStart)),
+               let font = storage.attribute(.font, at: lineStart, effectiveRange: nil) as? NSFont {
+                let style = storage.attribute(.paragraphStyle, at: lineStart, effectiveRange: nil) as? NSParagraphStyle ?? .default
+                let indent = LineWrap.leadingIndent(
+                    in: text, lineStart: lineStart, limit: charIndex,
+                    spaceWidth: (" " as NSString).size(withAttributes: [.font: font]).width,
+                    tabStops: style.tabStops.map(\.location), defaultTabInterval: style.defaultTabInterval)
+                // Never squeeze the text into less than half the width.
+                let clamped = min(indent, proposed.width / 2)
+                proposed.origin.x += clamped
+                proposed.size.width -= clamped
             }
         }
         super.getLineFragmentRect(lineFragmentRect, usedRect: lineFragmentUsedRect, remaining: remainingRect,
@@ -553,6 +553,7 @@ struct EditorView: View {
                 onTextViewReady: { tv in
                     textView = tv
                     viewModel.textView = tv
+                    (tv as? MangleTextView)?.onLeaveFindMatch = { currentMatchIndex = nil }
                 },
                 onLoadApplied: { viewModel.appliedGeneration = $0 },
                 onTextChange: {
@@ -915,8 +916,15 @@ struct EditorView: View {
                     .focused($isFindFieldFocused)
                     .onChange(of: findText) {
                         highlightMatches()
-                        selectFirstMatchFromAnchor()
+                        // Only for typing in the field: ⌘E sets the search from the
+                        // selection, which should stay where it is.
+                        if isFindFieldFocused { selectFirstMatchFromAnchor() }
                         UserDefaults.standard.set(findText, forKey: Self.lastFindTextKey)
+                    }
+                    // Typing searches from wherever the selection is when you start, which may
+                    // have moved (a click, ⌘G) since Find opened.
+                    .onChange(of: isFindFieldFocused) { _, focused in
+                        if focused, let tv = textView { findAnchor = tv.selectedRange().location }
                     }
                     .onSubmit { findNext() }
                 findToggle("Aa", isOn: caseSensitive, help: "Match Case", action: toggleMatchCase)
@@ -1271,6 +1279,8 @@ struct EditorView: View {
     }
     
     private func selectMatch(_ range: NSRange, in tv: NSTextView, wrappedMessage: String?) {
+        // Editing the search after stepping carries on from here, not from where Find opened.
+        findAnchor = range.location
         (tv as? MangleTextView)?.collapseMultipleSelections()
         tv.setSelectedRange(range)
         tv.scrollRangeToVisible(range)
@@ -1615,14 +1625,23 @@ struct EditorView: View {
         onDiscard()
     }
 
+    /// The search ⌘F starts with for a selection: a short single line, escaped for a regex
+    /// search. Nil keeps the last search.
+    nonisolated static func findSeed(for selected: String, useRegex: Bool) -> String? {
+        guard !selected.isEmpty, (selected as NSString).length <= 200, !selected.contains(where: \.isNewline) else { return nil }
+        return useRegex ? NSRegularExpression.escapedPattern(for: selected) : selected
+    }
+
     /// ⌘F / ⌥⌘F: opens Find (with Replace for ⌥⌘F), or focuses it if it's already open.
     /// A short single-line selection becomes the search.
     private func openFind(replace: Bool) {
         if let tv = textView {
             let sel = tv.selectedRange()
             let selected = (tv.string as NSString).substring(with: sel)
-            if sel.length > 0, sel.length <= 200, !selected.contains("\n") {
-                findText = useRegex ? NSRegularExpression.escapedPattern(for: selected) : selected
+            if let search = Self.findSeed(for: selected, useRegex: useRegex) {
+                findText = search
+                // The field's onChange doesn't run while the bar is closed.
+                UserDefaults.standard.set(findText, forKey: Self.lastFindTextKey)
             }
             findAnchor = sel.location
         }
@@ -2411,6 +2430,9 @@ final class MangleTextView: NSTextView {
     // a line (which replaces all text-storage attributes in that range).
     
     var findRanges: [NSRange] = [] { didSet { refreshTransientHighlights() } }
+    /// Called when the selection moves off `currentFindRange`, so Find's count can say
+    /// "N found" again rather than "2 of N".
+    var onLeaveFindMatch: (() -> Void)?
     /// The match Find last moved to — drawn stronger than the other matches.
     var currentFindRange: NSRange? {
         didSet {
@@ -2622,8 +2644,15 @@ final class MangleTextView: NSTextView {
             updateSelectionStyle()
             needsDisplay = true
             enclosingScrollView?.verticalRulerView?.needsDisplay = true
-        } else if currentFindRange != nil {
-            updateSelectionStyle()
+        } else if let current = currentFindRange {
+            // Moving off the match ends it: its outline goes, and arrow keys after that don't
+            // repaint every highlight.
+            if current != selectedRange() {
+                currentFindRange = nil
+                onLeaveFindMatch?()
+            } else {
+                updateSelectionStyle()
+            }
         }
         if !isUpdatingMultiSelection && !extraCarets.isEmpty {
             extraCarets = []
@@ -2795,14 +2824,35 @@ final class MangleTextView: NSTextView {
     func currentLineRect() -> NSRect? {
         guard let lm = layoutManager, showsCurrentLine, !hidesCaret, !hasMultipleSelections, selectedRange().length == 0,
               let caret = caretRect(at: selectedRange().location) else { return nil }
-        let text = string as NSString
-        let line = text.lineRange(for: NSRange(location: min(selectedRange().location, text.length), length: 0))
+        // `mutableString`, not `string`, which would copy the document on every draw.
+        guard let text = textStorage?.mutableString else { return nil }
+        let line = caretLine(at: min(selectedRange().location, text.length), in: text)
         let glyphs = lm.glyphRange(forCharacterRange: line, actualCharacterRange: nil)
         guard glyphs.length > 0 else { return NSRect(x: 0, y: caret.minY, width: bounds.width, height: caret.height) }
         let first = lm.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
         let last = lm.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
         let top = first.minY + textContainerOrigin.y
         return NSRect(x: 0, y: top, width: bounds.width, height: last.maxY + textContainerOrigin.y - top)
+    }
+
+    /// The line the caret was last on, and the text's length then. Kept so moving along a
+    /// long line (a megabyte of minified JSON is one line) doesn't scan it for its ends on
+    /// every move and redraw. Dropped before every edit.
+    private var caretLineCache: (line: NSRange, length: Int)?
+
+    override func shouldChangeText(inRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        caretLineCache = nil
+        return super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
+    }
+
+    private func caretLine(at location: Int, in text: NSString) -> NSRange {
+        if let cached = caretLineCache, cached.length == text.length,
+           location >= cached.line.location, location < NSMaxRange(cached.line) {
+            return cached.line
+        }
+        let line = text.lineRange(for: NSRange(location: location, length: 0))
+        caretLineCache = (line, text.length)
+        return line
     }
     
     override func drawBackground(in rect: NSRect) {
@@ -3066,14 +3116,23 @@ final class MangleTextView: NSTextView {
     var placeholder: String? { didSet { if placeholder != oldValue { needsDisplay = true } } }
     private var placeholderShown = false
 
+    private var isEmpty: Bool { (textStorage?.length ?? 0) == 0 }
+
     override func didChangeText() {
         super.didChangeText()
-        // Typing only redraws around the caret, which would leave the rest of the hint behind.
-        if placeholder != nil, string.isEmpty != placeholderShown { needsDisplay = true }
+        textDidChange()
+    }
+
+    /// After any edit, including a load that replaces the storage without didChangeText.
+    func textDidChange() {
+        caretLineCache = nil
+        // Edits only redraw around the caret, which would leave half of the hint behind (or
+        // half of it missing), so redraw everything when the hint should appear or go.
+        if placeholder != nil, isEmpty != placeholderShown { needsDisplay = true }
     }
 
     private func drawPlaceholder() {
-        placeholderShown = placeholder != nil && string.isEmpty
+        placeholderShown = placeholder != nil && isEmpty
         guard placeholderShown, let placeholder, let container = textContainer else { return }
         let font = typingAttributes[.font] as? NSFont ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let origin = NSPoint(x: textContainerOrigin.x + container.lineFragmentPadding, y: textContainerOrigin.y)
@@ -3168,7 +3227,6 @@ final class MangleTextView: NSTextView {
         } else if let normal = normalSelectedTextAttributes {
             selectedTextAttributes = normal
         }
-        refreshTransientHighlights()
     }
     
     static let spotlightDimming: CGFloat = 0.75
@@ -3790,6 +3848,8 @@ struct CustomTextEditor: NSViewRepresentable {
                 mtv.findRanges = []
                 mtv.currentFindRange = nil
                 mtv.bracketRanges = []
+                // Replacing the storage doesn't go through didChangeText.
+                mtv.textDidChange()
                 mtv.autoCloseQuotes = Self.pairsQuotes(language)
                 mtv.continuesLists = !Self.pairsQuotes(language)
                 mtv.foldSkipsStrings = Self.pairsQuotes(language)
