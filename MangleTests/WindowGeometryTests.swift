@@ -3,7 +3,7 @@ import Testing
 @testable import Mangle
 
 /// ⌃⇧⌘ and an arrow, as pockagent's `snapped` tests have it, in AppKit's coordinates (y up).
-@MainActor @Suite struct SnapTests {
+@Suite struct SnapTests {
     // The laptop's usable screen under the menu bar, and a monitor to its right, lower down.
     let laptop = NSRect(x: 0, y: 0, width: 1440, height: 875)
     let monitor = NSRect(x: 1440, y: -380, width: 1920, height: 1080)
@@ -67,6 +67,34 @@ import Testing
         #expect(snap(at(.bottomRight), .right, [laptop, lower, upper]) == at(.bottomLeft, on: lower))
         // At its top right: all of it is beside the upper one.
         #expect(snap(at(.topRight), .right, [laptop, lower, upper]) == at(.topLeft, on: upper))
+    }
+
+    @Test func ofTwoScreensSideBySidePastTheEdgeADockDoesNotDecide() {
+        // Two monitors above the laptop, the left one with its Dock along the bottom, so its
+        // usable area starts 70 pt further up than the right one's.
+        let left = NSRect(x: -500, y: 970, width: 1920, height: 985)
+        let right = NSRect(x: 1420, y: 900, width: 1920, height: 1055)
+        // At the laptop's top left, under the left monitor: up goes there, whatever the order.
+        #expect(snap(at(.topLeft), .up, [laptop, right, left]) == at(.bottomLeft, on: left))
+        #expect(snap(at(.topLeft), .up, [laptop, left, right]) == at(.bottomLeft, on: left))
+        // A screen well past a nearer one still loses to it.
+        let beyond = NSRect(x: 0, y: 1500, width: 1440, height: 875)
+        #expect(snap(at(.topRight), .up, [laptop, beyond, right]) == at(.bottomRight, on: right))
+    }
+
+    @Test func crossingOntoASmallerScreenShrinksItToFit() {
+        let big = NSRect(x: 0, y: 0, width: 1500, height: 1000)
+        let onMonitor = at(.left, on: monitor, size: big)
+        #expect(snap(onMonitor, .left, [laptop, monitor]) == NSRect(x: 24, y: 24, width: 1392, height: 827))
+    }
+
+    @Test func offEveryScreenItGoesToTheScreenWithTheNearestEdge() {
+        // A big monitor and a laptop to its right. The window is just below the monitor's bottom
+        // right corner: the laptop's centre is nearer, but the monitor's edge is.
+        let big = NSRect(x: 0, y: 0, width: 3840, height: 2085)
+        let side = NSRect(x: 3840, y: 0, width: 1440, height: 875)
+        let below = NSRect(x: 3300, y: -500, width: 440, height: 400)
+        #expect(snap(below, .right, [big, side]) == at(.bottomRight, on: big))
     }
 
     @Test func aScreenAboveIsNotBesideIt() {

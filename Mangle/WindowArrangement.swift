@@ -5,7 +5,7 @@ import AppKit
 /// corners, the middle of each edge and the centre), ⌃⌘= and ⌃⌘− grow and shrink it, and ⌘K's
 /// Window commands send it to one of those places, or give it a preset size or a share of the
 /// screen. `AppDelegate.arrange` applies one; the sums are here.
-enum WindowArrangement: Equatable {
+nonisolated enum WindowArrangement: Equatable {
     /// Points across and up (AppKit's y runs upwards).
     case nudge(dx: CGFloat, dy: CGFloat)
     /// The next of the screen's nine places that way, or onto the screen beyond.
@@ -39,7 +39,7 @@ enum WindowArrangement: Equatable {
     }
 }
 
-enum WindowSize: Hashable {
+nonisolated enum WindowSize: Hashable {
     case preset(WindowSizePreset)
     /// A percentage of the screen's usable area, both ways.
     case share(Int)
@@ -69,7 +69,7 @@ enum WindowSize: Hashable {
     }
 }
 
-enum WindowSizePreset: CaseIterable {
+nonisolated enum WindowSizePreset: CaseIterable {
     case small, medium, large
 
     var title: String {
@@ -94,7 +94,7 @@ enum WindowSizePreset: CaseIterable {
 }
 
 /// The way an arrow key points.
-enum SnapDirection: CaseIterable {
+nonisolated enum SnapDirection: CaseIterable {
     case left, right, up, down
 
     init?(keyCode: UInt16) {
@@ -138,7 +138,7 @@ enum SnapDirection: CaseIterable {
 
 /// The nine places on a screen, 3 × 3, in ⌘K's order: across the top, the middle, the bottom.
 /// An edge is the middle of that edge, so ⌃⇧⌘ and an arrow step between the same nine.
-enum WindowPlace: CaseIterable {
+nonisolated enum WindowPlace: CaseIterable {
     case topLeft, top, topRight, left, center, right, bottomLeft, bottom, bottomRight
 
     var title: String {
@@ -172,9 +172,12 @@ enum WindowPlace: CaseIterable {
 }
 
 /// The sums behind `WindowArrangement`, on frames in screen coordinates.
-enum WindowGeometry {
+nonisolated enum WindowGeometry {
     /// How far a placed or sized window keeps from the screen's edges, so it never sits flush.
     static let margin: CGFloat = 24
+    /// How much further one screen past an edge can be than the nearest and still count as
+    /// beside it too: room for a Dock and a menu bar.
+    static let sameGap: CGFloat = 200
 
     /// `rect` inside `area`, `margin` clear of its edges, shrunk if it's too big.
     static func clamp(_ rect: NSRect, in area: NSRect, margin: CGFloat = margin) -> NSRect {
@@ -228,7 +231,7 @@ enum WindowGeometry {
     /// all between them). From somewhere else (a drag, a nudge) it goes to the nearest place that
     /// way, never back the other way, and lines up with the nearest row or column across. From
     /// the last place on that side it goes onto the screen beyond, at the place on its near side
-    /// in the same row or column; with no screen there it stays.
+    /// in the same row or column, shrunk to fit if it's too big there; with no screen there it stays.
     static func snapped(_ current: NSRect, _ direction: SnapDirection, areas: [NSRect]) -> NSRect {
         guard let area = screen(of: current, areas: areas) else { return current }
         let across = direction == .left || direction == .right
@@ -241,7 +244,12 @@ enum WindowGeometry {
         let at = across ? current.minX : current.minY
         let line = nearest(across ? current.minY : current.minX, in: across ? rows : columns)
         func place(_ index: Int, on screen: NSRect) -> NSRect {
-            across ? cell(current, column: index, row: line, in: screen) : cell(current, column: line, row: index, in: screen)
+            var window = current
+            if screen != area {
+                window.size = NSSize(width: min(current.width, screen.width - 2 * margin),
+                                     height: min(current.height, screen.height - 2 * margin))
+            }
+            return across ? cell(window, column: index, row: line, in: screen) : cell(window, column: line, row: index, in: screen)
         }
         // Only the way it's going: the row or column across keeps its middle, and ⌘K still goes there.
         let skip = (across ? current.width / area.width : current.height / area.height) > 0.5 ? 1 : -1
@@ -250,11 +258,12 @@ enum WindowGeometry {
             ? along.indices.first { $0 != skip && along[$0] > at + 1 }
             : along.indices.last { $0 != skip && along[$0] < at - 1 }
         if let next { return place(next, on: area) }
-        // The nearest, and of two side by side past the edge, the one most level with the window.
-        let beyond = areas.filter { $0 != area && carriesOn(area, $0, direction) }.min { a, b in
-            let gapA = gap(area, a, direction), gapB = gap(area, b, direction)
-            return gapA != gapB ? gapA < gapB : level(current, a, direction) > level(current, b, direction)
-        }
+        // Of the nearest, the one most level with the window. Gaps are between usable areas, so a
+        // Dock or menu bar on one screen and not another makes it look further away than it is.
+        let past = areas.filter { $0 != area && carriesOn(area, $0, direction) }
+        let closest = past.map { gap(area, $0, direction) }.min() ?? 0
+        let beyond = past.filter { gap(area, $0, direction) <= closest + Self.sameGap }
+            .max { level(current, $0, direction) < level(current, $1, direction) }
         if let beyond { return place(forward ? 0 : 2, on: beyond) }
         return place(forward ? 2 : 0, on: area)
     }
@@ -289,9 +298,11 @@ enum WindowGeometry {
         stops.indices.min { abs(value - stops[$0]) < abs(value - stops[$1]) } ?? 0
     }
 
-    /// The screen it's mostly on, or the nearest when it's on none.
+    /// The screen it's mostly on, or the nearest edge to it when it's on none.
     private static func screen(of rect: NSRect, areas: [NSRect]) -> NSRect? {
-        func distance(_ area: NSRect) -> CGFloat { hypot(area.midX - rect.midX, area.midY - rect.midY) }
+        func distance(_ area: NSRect) -> CGFloat {
+            hypot(max(area.minX - rect.maxX, rect.minX - area.maxX, 0), max(area.minY - rect.maxY, rect.minY - area.maxY, 0))
+        }
         return areas.min { a, b in
             let overlapA = overlap(rect, a), overlapB = overlap(rect, b)
             return overlapA != overlapB ? overlapA > overlapB : distance(a) < distance(b)
