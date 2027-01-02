@@ -759,7 +759,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         closeEditor()
         closeHistory()
         
-        if let window = settingsWindow {
+        if let window = settingsWindow, window.isVisible {
+            // Already open: swapping the view now would drop a history limit it hasn't applied.
+            bringSettingsForward(window)
+        } else if let window = settingsWindow {
             // Fresh view each time, so a half-typed history limit doesn't linger in @State.
             let screen = screenAtCursor()
             window.setContentSize(settingsContentSize(on: screen))

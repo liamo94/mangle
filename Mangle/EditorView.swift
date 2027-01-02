@@ -304,7 +304,7 @@ class LineNumberRulerView: NSRulerView {
             }
             if let index = foldByLine[n] {
                 let folded = textView.isFolded(foldRegions[index])
-                if folded || isHovering || !showsLineNumbers {
+                if folded || isHovering {
                     let height = lineHeight > 0 ? lineHeight : fontSize * 1.2
                     drawChevron(folded: folded, centerX: width - Self.foldColumnWidth / 2 - 2, centerY: y + height / 2,
                                 color: folded ? (isDark ? AppTheme.teal : AppTheme.accentTextLight) : chevronColor)
@@ -1638,7 +1638,10 @@ struct EditorView: View {
         if let tv = textView {
             let sel = tv.selectedRange()
             let selected = (tv.string as NSString).substring(with: sel)
-            if let search = Self.findSeed(for: selected, useRegex: useRegex) {
+            // The current match is selected while Find is open; seeding from it would swap a
+            // regex like `\d+` for the text it matched.
+            let onCurrentMatch = showFindBar && (tv as? MangleTextView)?.currentFindRange == sel
+            if !onCurrentMatch, let search = Self.findSeed(for: selected, useRegex: useRegex) {
                 findText = search
                 // The field's onChange doesn't run while the bar is closed.
                 UserDefaults.standard.set(findText, forKey: Self.lastFindTextKey)
@@ -1844,7 +1847,7 @@ struct EditorView: View {
             EditorCommand(title: "Revert to Original", section: "File", isEnabled: viewModel.isDirty && !viewModel.isScratch,
                           detail: viewModel.isScratch ? "Not available for scratch pads" : (viewModel.isDirty ? nil : "No changes yet"),
                           run: revertToOriginal),
-            EditorCommand(title: "New Scratch Pad", section: "File", shortcut: "⌘N", run: onNewScratch),
+            EditorCommand(title: "New Scratch Pad", section: "File", shortcut: "⌘N", key: "File/New Scratch", run: onNewScratch),
             EditorCommand(title: viewModel.isScratch ? "Discard Scratch Pad" : "Discard Edit", section: "File", shortcut: "⌥⌘W",
                           key: "File/Discard", run: discardDocument),
             EditorCommand(title: "Clear Scratch Pad", section: "File", isEnabled: viewModel.isScratch && !viewModel.text.isEmpty,
@@ -2640,19 +2643,19 @@ final class MangleTextView: NSTextView {
         let oldLineRect = currentLineRect()
         let oldSpotlight = spotlightRange
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        // Moving off the match ends it: its outline goes, and arrow keys after that don't
+        // repaint every highlight.
+        let leftFindMatch = currentFindRange.map { $0 != selectedRange() } ?? false
+        if leftFindMatch {
+            currentFindRange = nil
+            onLeaveFindMatch?()
+        }
         if isPresenting, spotlightRange != oldSpotlight {
             updateSelectionStyle()
             needsDisplay = true
             enclosingScrollView?.verticalRulerView?.needsDisplay = true
-        } else if let current = currentFindRange {
-            // Moving off the match ends it: its outline goes, and arrow keys after that don't
-            // repaint every highlight.
-            if current != selectedRange() {
-                currentFindRange = nil
-                onLeaveFindMatch?()
-            } else {
-                updateSelectionStyle()
-            }
+        } else if currentFindRange != nil {
+            updateSelectionStyle()
         }
         if !isUpdatingMultiSelection && !extraCarets.isEmpty {
             extraCarets = []
@@ -3551,7 +3554,7 @@ struct CustomTextEditor: NSViewRepresentable {
     var status: EditorStatus
     /// Presentation mode: roomier margins, spotlighting, and a caret that hides when idle.
     var isPresenting = false
-    /// Off while presenting unless asked for (fold chevrons stay either way).
+    /// Off while presenting unless asked for. Fold chevrons still show on hover and for folded lines.
     var showsLineNumbers = true
     /// Hint shown while the document is empty.
     var placeholder: String? = nil

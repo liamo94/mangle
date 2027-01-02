@@ -247,7 +247,17 @@ struct HistoryView: View {
         HStack(spacing: 0) {
             if let entry = selectedEntry {
                 let meta = historyManager.meta(for: entry)
+                let total = historyManager.entries.count
+                let shown = filteredEntries.count
                 HStack(spacing: 12) {
+                    // A search always selects its first result, so the count goes here too.
+                    if shown != total {
+                        Text("\(shown) of \(total)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .fixedSize()
+                            .help("\(shown) of \(total) entries match")
+                    }
                     Text(formatRelativeDate(entry.timestamp))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)

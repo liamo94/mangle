@@ -362,9 +362,13 @@ struct ShortcutCaptureView: NSViewRepresentable {
     }
     
     func updateNSView(_ nsView: ShortcutCaptureNSView, context: Context) {
-        if isRecording {
-            DispatchQueue.main.async {
+        nsView.isRecording = isRecording
+        DispatchQueue.main.async {
+            if isRecording {
                 nsView.window?.makeFirstResponder(nsView)
+            } else if nsView.window?.firstResponder === nsView {
+                // Left focused, a later ⌃⌘ combo would land here instead of anywhere useful.
+                nsView.window?.makeFirstResponder(nil)
             }
         }
     }
@@ -373,10 +377,13 @@ struct ShortcutCaptureView: NSViewRepresentable {
 class ShortcutCaptureNSView: NSView {
     var onShortcutCaptured: ((UInt32, UInt32) -> Void)?
     var onCancel: (() -> Void)?
+    /// Keys are taken only while recording, so a stray combo can't rebind a global hotkey.
+    var isRecording = false
     
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { isRecording }
     
     override func keyDown(with event: NSEvent) {
+        guard isRecording else { return super.keyDown(with: event) }
         // Escape cancels
         if event.keyCode == 53 {
             onCancel?()
@@ -549,7 +556,11 @@ struct SettingsView: View {
                             Spacer()
                             Toggle("", isOn: Binding(
                                 get: { pendingLimit == 0 },
-                                set: { pendingLimit = $0 ? 0 : lastLimit }
+                                set: { unlimited in
+                                    // Take a typed limit first, so switching back restores it.
+                                    commitLimit()
+                                    pendingLimit = unlimited ? 0 : lastLimit
+                                }
                             ))
                             .labelsHidden()
                         }
@@ -574,7 +585,12 @@ struct SettingsView: View {
                                     .onSubmit { commitLimit() }
                                 Stepper("", value: Binding(
                                     get: { pendingLimit },
-                                    set: { setLimit($0) }
+                                    set: { stepped in
+                                        // Step from a typed limit, not the one before it.
+                                        let delta = stepped - pendingLimit
+                                        commitLimit()
+                                        setLimit(min(999_999_999, max(1, pendingLimit + delta)))
+                                    }
                                 ), in: 1...999_999_999, step: 50)
                                     .labelsHidden()
                                 Text("entries")
