@@ -1445,11 +1445,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             ?? "Untitled.\(OpenIn.fileExtension(for: editorViewModel.currentLanguage))"
         // The sheet hides with the window, so by the time it's answered the document may
         // have been replaced (the hotkey, another Open With); its text mustn't go to this file.
-        let document = (scratch: editorViewModel.isScratch, generation: editorViewModel.documentGeneration)
+        let scratch = editorViewModel.isScratch
+        let generation = editorViewModel.generation(scratch: scratch)
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            guard self.editorViewModel.isScratch == document.scratch,
-                  self.editorViewModel.documentGeneration == document.generation else {
+            guard self.editorViewModel.isScratch == scratch,
+                  self.editorViewModel.generation(scratch: scratch) == generation else {
                 self.showToast("Not saved: that document was replaced")
                 return
             }
@@ -1474,6 +1475,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
                 let (text, fresh) = try OpenedFile.read(file.url)
                 self.editorViewModel.reload(text, from: fresh)
                 self.showToast("Reloaded \(file.name)")
+            } catch OpenedFile.ReadError.tooLarge {
+                self.showToast("\(file.name) is now too large to open")
+            } catch OpenedFile.ReadError.notText {
+                self.showToast("\(file.name) is no longer a text file")
             } catch {
                 self.showToast("Couldn't read \(file.name)")
             }
