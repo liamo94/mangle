@@ -69,6 +69,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// Between windowWillEnterFullScreen and its did/didFail. A toggle sent then can be ignored,
     /// so an exit asked for meanwhile waits for the window to arrive.
     private var isEnteringFullScreen = false
+    /// Files Finder asked to open before launch finished (see `application(_:open:)`).
+    private var pendingFiles: [URL] = []
+    private var didFinishLaunching = false
     private static let editorCollectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     
     /// `xcodebuild test` runs the unit tests inside this app. That copy must leave the installed
@@ -205,7 +208,58 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         
         // Hide dock icon for a cleaner utility app experience
         NSApp.setActivationPolicy(.accessory)
-        
+
+        didFinishLaunching = true
+        if !pendingFiles.isEmpty {
+            openFiles(pendingFiles)
+            pendingFiles = []
+        }
+    }
+
+    /// Finder's Open With, or a file dropped on the app icon. A cold launch can deliver this
+    /// before `finishLaunching` has run (it may be waiting for an older copy to quit), so the
+    /// files wait until then.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !Self.isHostingTests else { return }
+        if didFinishLaunching { openFiles(urls) } else { pendingFiles += urls }
+    }
+
+    /// Opens a file's text as the edit document. There's only one edit document, so of
+    /// several files only the first opens.
+    private func openFiles(_ urls: [URL]) {
+        guard let url = urls.first else { return }
+        let name = url.lastPathComponent
+        // Opening the file that's already open, with unsaved changes, brings those back
+        // rather than replacing them with what's on disk.
+        if case .file(let open) = editorViewModel.origin, open.url == url,
+           editorViewModel.buffer(scratch: false).isDirty {
+            rememberFrontmostApp()
+            let anchor = visibleWindowFrame()
+            closeHistory()
+            resumeEdit(replacing: anchor)
+            return
+        }
+        let text: String, file: TextFile
+        do {
+            (text, file) = try OpenedFile.read(url)
+        } catch OpenedFile.ReadError.tooLarge {
+            showToast("\(name) is too large to open")
+            return
+        } catch OpenedFile.ReadError.notText {
+            showToast("\(name) isn't a text file")
+            return
+        } catch {
+            showToast("Couldn't read \(name)")
+            return
+        }
+        rememberFrontmostApp()
+        let anchor = visibleWindowFrame()
+        closeHistory()
+        // Past the size where highlighting stalls, leave it to `detectLanguage` (plain text).
+        let language = text.utf16.count > EditorViewModel.highlightLimit
+            ? nil : OpenedFile.language(forExtension: url.pathExtension)
+        openEdit(text, origin: .file(file), language: language, replacing: anchor)
+        if urls.count > 1 { showToast("Opened \(name) only: Mangle edits one file at a time") }
     }
     
     /// Opening Mangle while it's already running (Spotlight, Raycast, Finder) shows the
@@ -422,7 +476,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// Brings back the edit document as it was left. (Undo history only survives when the
     /// edit was still on screen, not when it was parked behind the scratch pad.)
     private func resumeEdit(replacing anchor: NSRect?) {
-        if editorViewModel.buffer(scratch: false).isDirty { editorViewModel.origin = .restored }
+        // A file keeps its name: ⌘S still saves to it.
+        if !editorViewModel.origin.isFile, editorViewModel.buffer(scratch: false).isDirty {
+            editorViewModel.origin = .restored
+        }
         editorViewModel.show(scratch: false)
         presentEditorWindow(replacing: anchor)
     }
@@ -1219,8 +1276,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     
     func createEditorWindow(replacing anchor: NSRect? = nil) {
         let contentView = EditorView(viewModel: editorViewModel, onSave: { [weak self] in
-            self?.saveToClipboard()
-            self?.returnFocusIfIdle()
+            guard let self else { return }
+            if let file = self.editorViewModel.openFile {
+                self.save(to: file)
+            } else if self.editorViewModel.isScratch {
+                self.saveToNewFile()
+            } else {
+                self.saveToClipboard()
+                self.returnFocusIfIdle()
+            }
         }, onSaveAndPaste: { [weak self] in
             self?.saveAndPaste()
         }, onClose: { [weak self] in
@@ -1261,11 +1325,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Full-screen auxiliary so it opens over a full-screen app instead of switching Spaces.
         window.collectionBehavior = Self.editorCollectionBehavior
         window.delegate = self
-        titleObserver = editorViewModel.$isScratch.combineLatest(editorViewModel.$origin)
-            .sink { [weak window] isScratch, origin in
+        titleObserver = editorViewModel.$isScratch.combineLatest(editorViewModel.$origin, editorViewModel.$scratchFile)
+            .sink { [weak window] isScratch, origin, scratchFile in
                 // Always "Mangle", with where the text came from underneath.
                 window?.title = "Mangle"
-                window?.subtitle = isScratch ? "Scratch Pad" : origin.title
+                if isScratch {
+                    window?.subtitle = scratchFile.map { "Scratch Pad — \($0.name)" } ?? "Scratch Pad"
+                } else {
+                    window?.subtitle = origin.title
+                }
             }
         
         self.editorWindow = window
@@ -1277,6 +1345,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     func saveAndPaste() {
         // Paste only once the editor is out of full screen and hidden, or ⌘V lands mid-transition.
         if exitFullScreen(then: { [weak self] in self?.saveAndPaste() }) { return }
+        // A file opened from Finder would paste back into Finder, where ⌘V does nothing useful
+        // (or lands in a rename field), so it only copies.
+        if !editorViewModel.isScratch, editorViewModel.origin.isFile,
+           previousApp?.bundleIdentifier == "com.apple.finder" {
+            saveToClipboard()
+            returnFocusIfIdle()
+            return
+        }
         saveToClipboard(toast: nil)
         pasteIntoPreviousApp()
     }
@@ -1318,6 +1394,95 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         attempt()
     }
     
+    /// ⌘S on a document opened from a file: writes it back and leaves the editor open, as
+    /// other editors do. Asks first if the file changed on disk since Mangle last read or wrote it.
+    private func save(to file: TextFile, overwritingChanges: Bool = false) {
+        let onDisk = OpenedFile.modificationDate(of: file.url)
+        if !overwritingChanges, onDisk != file.modified {
+            confirmOverwrite(file, missing: onDisk == nil)
+            return
+        }
+        let vm = editorViewModel
+        // Rewriting an unchanged file would only bump its date, and other editors with it open
+        // would report it changed.
+        if !vm.isDirty, onDisk != nil, onDisk == file.modified {
+            showToast("No changes to save")
+            return
+        }
+        let text = vm.text
+        let (data, encoding) = OpenedFile.encode(text, as: file.encoding)
+        do {
+            try OpenedFile.write(data, to: file.url)
+        } catch {
+            showToast("Couldn't save \(file.name)")
+            return
+        }
+        var saved = file
+        saved.encoding = encoding
+        saved.modified = OpenedFile.modificationDate(of: file.url)
+        vm.link(to: saved)
+        // Saves go into history like ⌘S to the clipboard does, one entry per document that
+        // later saves update, so what isn't dirty is always in history (⌘N relies on that).
+        if !SettingsManager.shared.pauseHistory {
+            historyManager.addEntry(text, isScratch: vm.isScratch, replacing: vm.sourceEntryID)
+            vm.sourceEntryID = historyManager.entries.first?.id
+        }
+        vm.markSaved()
+        saveDraft()
+        showToast(encoding == file.encoding ? "Saved \(file.name)" : "Saved \(file.name) as UTF-8")
+    }
+
+    /// Asks where to save the document on screen, then ties it to that file so later ⌘S
+    /// presses save there: ⌘S on a scratch pad with no file yet, or Save As when the file
+    /// went missing.
+    private func saveToNewFile(suggestedName: String? = nil) {
+        guard let window = editorWindow else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedName
+            ?? "Untitled.\(OpenIn.fileExtension(for: editorViewModel.currentLanguage))"
+        let wasScratch = editorViewModel.isScratch
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self,
+                  self.editorViewModel.isScratch == wasScratch else { return }
+            // The panel already asked about replacing an existing file.
+            self.save(to: TextFile(url: url, encoding: .utf8, modified: nil), overwritingChanges: true)
+        }
+    }
+
+    /// The file changed on disk: overwrite it or not. If it's gone (moved or deleted), the
+    /// sandbox's access went with it, so the only offer is to copy the text.
+    private func confirmOverwrite(_ file: TextFile, missing: Bool) {
+        guard let window = editorWindow else { return }
+        let alert = NSAlert()
+        if missing {
+            alert.messageText = "\(file.name) has been moved or deleted."
+            alert.informativeText = "Mangle can't save to it any more. Your text is still here."
+            alert.addButton(withTitle: "Save As…")
+            alert.addButton(withTitle: "Copy to Clipboard")
+        } else {
+            alert.messageText = "\(file.name) has changed on disk."
+            alert.informativeText = "Something else edited it since Mangle opened it. Replace those changes with your version?"
+            alert.addButton(withTitle: "Overwrite")
+        }
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, self.editorViewModel.openFile?.url == file.url else { return }
+            switch (response, missing) {
+            case (.alertFirstButtonReturn, false):
+                self.save(to: file, overwritingChanges: true)
+            case (.alertFirstButtonReturn, true):
+                // The alert sheet is still closing; the save panel can't open over it.
+                DispatchQueue.main.async { self.saveToNewFile(suggestedName: file.name) }
+            case (.alertSecondButtonReturn, true):
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(self.editorViewModel.text, forType: .string)
+                self.showToast("Copied to clipboard")
+            default:
+                break
+            }
+        }
+    }
+
     func saveToClipboard(toast: String? = "Copied to clipboard") {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -1335,7 +1500,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         }
         
         editorViewModel.sourceEntryID = nil
-        editorViewModel.markSaved()
+        // Copying a file's text doesn't save the file, so it stays unsaved.
+        if editorViewModel.openFile == nil { editorViewModel.markSaved() }
         closeHistory()
         closeEditor()
         saveDraft()

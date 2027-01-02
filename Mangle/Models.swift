@@ -294,6 +294,8 @@ enum EditorOrigin: Equatable {
     case clipboard
     case restored
     case history
+    /// Opened from Finder (Open With, or dropped on the app icon). ⌘S saves back to it.
+    case file(TextFile)
 
     var title: String {
         switch self {
@@ -301,7 +303,12 @@ enum EditorOrigin: Equatable {
         case .clipboard:          return "Clipboard"
         case .restored:           return "Unsaved Edit"
         case .history:            return "Recent Snippet"
+        case .file(let file):     return file.name
         }
+    }
+
+    var isFile: Bool {
+        if case .file = self { true } else { false }
     }
 }
 
@@ -328,6 +335,20 @@ class EditorViewModel: ObservableObject {
     private var parked = EditorBuffer()
     /// Where the edit document came from (the scratch pad is always just "Scratch Pad").
     @Published var origin: EditorOrigin = .clipboard
+    /// The file the scratch pad was saved to with ⌘S, which later ⌘S presses save to again.
+    @Published private(set) var scratchFile: TextFile?
+    /// The file ⌘S saves the on-screen document to: the one the edit was opened from, or
+    /// the one the scratch pad was saved to.
+    var openFile: TextFile? {
+        if isScratch { return scratchFile }
+        guard case .file(let file) = origin else { return nil }
+        return file
+    }
+
+    /// Ties the on-screen document to `file`, as saved just now.
+    func link(to file: TextFile) {
+        if isScratch { scratchFile = file } else { origin = .file(file) }
+    }
     /// Large text, minimal chrome, and the window stays up when the app loses focus.
     @Published var isPresenting = false
     let status = EditorStatus()
@@ -365,8 +386,10 @@ class EditorViewModel: ObservableObject {
 
     /// Highlighting multi-MB documents costs seconds of CPU and a main-thread hitch applying
     /// the attributes; those default to plain text (users can still pick a language).
+    static let highlightLimit = 1_000_000
+
     static func detectLanguage(_ text: String) -> String {
-        text.utf16.count > 1_000_000 ? "plaintext" : CustomTextEditor.Coordinator.guessLanguage(text)
+        text.utf16.count > highlightLimit ? "plaintext" : CustomTextEditor.Coordinator.guessLanguage(text)
     }
 
     /// Load new text into the edit document and mark it as the saved baseline. Passing a
@@ -382,6 +405,7 @@ class EditorViewModel: ObservableObject {
     /// Empties the scratch pad and shows it.
     func loadScratch() {
         show(scratch: true)
+        scratchFile = nil
         apply(EditorBuffer(), scratch: true)
     }
 
@@ -399,8 +423,10 @@ class EditorViewModel: ObservableObject {
         baseText = text
     }
 
-    /// Throws away the on-screen document so nothing can bring it back.
+    /// Throws away the on-screen document so nothing can bring it back. An emptied document
+    /// mustn't stay tied to its file, or ⌘S would blank it.
     func discard() {
+        if isScratch { scratchFile = nil } else { origin = .clipboard }
         apply(EditorBuffer(), scratch: isScratch)
     }
 

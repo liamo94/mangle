@@ -39,6 +39,7 @@ Everything you save goes into a searchable history, and there's a separate scrat
 - Find and replace with match case, whole word and regular expressions
 - Go to line (⌃G), word wrap (⌥Z), zoom (⌘= / ⌘−)
 - **Open in** VS Code, Cursor, Zed, Sublime Text, Nova, BBEdit, Xcode, TextEdit or Notes when you need more room
+- **Open With → Mangle** in Finder for text and code files (.txt, .json, .js, .md and the like), highlighted for their extension. ⌘S saves back to the file in its original encoding, and asks first if something else changed it in the meantime
 
 ### Transforms
 
@@ -66,7 +67,7 @@ Press **⌃⌘H** to browse everything you've saved. Search it, filter by clipbo
 
 ### Scratch pad
 
-Press **⌃⌘N** for a notepad that keeps its text between uses. **⌘N** inside it starts a fresh one and moves the old one into history.
+Press **⌃⌘N** for a notepad that keeps its text between uses. **⌘N** inside it starts a fresh one and moves the old one into history. **⌘S** saves it to a file (it asks where the first time, then saves there until Mangle quits); **⌘↩** still pastes it.
 
 ### Presentation mode
 
@@ -86,7 +87,7 @@ These are the defaults. The three global shortcuts can be changed in Settings.
 | ⌘C ⌘C | Same as above (global, can be turned off) |
 | ⌃⌘N | Open the scratch pad (global) |
 | ⌃⌘H | Open History (global) |
-| ⌘S | Save to clipboard |
+| ⌘S | Copy to clipboard; for a file opened from Finder, or the scratch pad, save the file |
 | ⌘↩ | Save and paste into the previous app |
 | ⌘K | Command palette |
 | ⌘T | Transform menu |

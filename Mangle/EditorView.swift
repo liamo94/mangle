@@ -1112,16 +1112,25 @@ struct EditorView: View {
                 Button {
                     onSave()
                 } label: {
-                    BarPrimaryActionLabel(title: "Save", shortcut: showBadges ? "⌘S" : nil, hovered: hoverSave)
+                    BarPrimaryActionLabel(title: savesToFile ? "Save" : "Copy", shortcut: showBadges ? "⌘S" : nil, hovered: hoverSave)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("s", modifiers: .command)
                 .onHover { hoverSave = $0 }
-                .help("Copy to clipboard and close (⌘S)")
+                .help("\(saveTitle) (⌘S)")
             }
             .padding(.leading, 8)
             .padding(.trailing, 10)
         }
+    }
+
+    /// ⌘S writes a file for documents opened from one and for the scratch pad, and copies
+    /// everything else (selections and the clipboard) back to the clipboard.
+    private var savesToFile: Bool { viewModel.openFile != nil || viewModel.isScratch }
+
+    private var saveTitle: String {
+        if let file = viewModel.openFile { return "Save to \(file.name)" }
+        return viewModel.isScratch ? "Save to File…" : "Copy to Clipboard and Close"
     }
 
     private func barIcon(_ systemName: String, active: Bool, hovered: Bool) -> some View {
@@ -1705,7 +1714,7 @@ struct EditorView: View {
         let undoManager = textView?.undoManager
         let status = viewModel.status
         var commands: [EditorCommand] = [
-            EditorCommand(title: "Save to Clipboard", section: "File", shortcut: "⌘S", run: onSave),
+            EditorCommand(title: saveTitle, section: "File", shortcut: "⌘S", run: onSave),
             EditorCommand(title: "Save and Paste", section: "File", shortcut: "⌘↩", run: onSaveAndPaste),
             EditorCommand(title: "Copy to Clipboard", section: "File", run: copyDocument),
             EditorCommand(title: "Revert to Original", section: "File", isEnabled: viewModel.isDirty && !viewModel.isScratch,
@@ -4544,7 +4553,7 @@ private struct ShortcutsPopover: View {
     private let sections: [(title: String, shortcuts: [(keys: String, action: String)])] = [
         ("General", [
             ("⌘ K  ⌘ ⇧ P", "Command palette"),
-            ("⌘ S",        "Save to clipboard"),
+            ("⌘ S",        "Save to the file, or copy to clipboard"),
             ("⌘ ↩",        "Save and paste into previous app"),
             ("⌘ N",        "New scratch pad"),
             ("Esc  ⌘ W",   "Hide editor"),
