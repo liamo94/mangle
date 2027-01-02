@@ -102,6 +102,7 @@ Pick **Show Keyboard Shortcuts** from the command palette for the full list.
 ## Install
 
 Get Mangle free from the [Mac App Store](https://liamo.co/mangle). It needs macOS 26.2 or later.
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## Building from source
 

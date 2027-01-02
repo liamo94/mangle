@@ -35,7 +35,8 @@ Delete the .p12 afterwards. The certificate stays in your Keychain.
 
 1. **Bump the version** on a branch: `MARKETING_VERSION` (the version people see, like 1.8.0) and
    `CURRENT_PROJECT_VERSION` (the build number, one higher than the last) in
-   `Mangle.xcodeproj/project.pbxproj`, for both Debug and Release. Open a pull request and merge it.
+   `Mangle.xcodeproj/project.pbxproj`, for both Debug and Release. In `CHANGELOG.md`, change the
+   "not released yet" heading to the version and today's date. Open a pull request and merge it.
 
 2. **Tag it** from main:
 
@@ -51,7 +52,9 @@ Delete the .p12 afterwards. The certificate stays in your Keychain.
    notes generated from the pull requests merged since the last release. It takes about 10 minutes.
 
 3. **Try it and publish.** Open the draft under Releases, download the dmg, open it, and run the
-   app. If it's right, edit the notes if you like, and Publish. The dmg's name has no version, so
+   app. If it's right, replace the generated notes with the version's section from
+   `CHANGELOG.md` (the generated list of pull requests can stay underneath), and Publish. Use the
+   same text for the App Store's What's New. The dmg's name has no version, so
    <https://github.com/liamo94/mangle/releases/latest/download/Mangle.dmg> always links to the
    newest one.
 
