@@ -381,6 +381,17 @@ class ShortcutCaptureNSView: NSView {
     var isRecording = false
     
     override var acceptsFirstResponder: Bool { isRecording }
+
+    /// Clicking another control mid-recording cancels it, or the recorder would sit on
+    /// "Type Shortcut…" with nothing listening and Esc doing nothing. Checked a beat later, so
+    /// clicking the recorder itself or another one (which already ends this one) isn't a cancel.
+    override func resignFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRecording, self.window?.firstResponder !== self else { return }
+            self.onCancel?()
+        }
+        return super.resignFirstResponder()
+    }
     
     override func keyDown(with event: NSEvent) {
         guard isRecording else { return super.keyDown(with: event) }
