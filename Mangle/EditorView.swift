@@ -441,6 +441,9 @@ struct EditorView: View {
     @State private var showReplace = false
     /// Where the caret was when Find opened: typing a search selects the first match from here.
     @State private var findAnchor = 0
+    /// The match Find last selected (⌘G and Return too, with the bar closed or open), so ⌘F
+    /// on it keeps the search rather than swapping a regex for the text it matched.
+    @State private var lastFindSelection: NSRange?
     // Restored from the last search so reopening Find doesn't start from scratch.
     @State private var findText = UserDefaults.standard.string(forKey: EditorView.lastFindTextKey) ?? ""
     @State private var replaceText = ""
@@ -584,6 +587,8 @@ struct EditorView: View {
                     .allowsHitTesting(false)
             }
         }
+        // A new document: the last match's range means nothing in it.
+        .onChange(of: viewModel.loadGeneration) { lastFindSelection = nil }
         .onChange(of: viewModel.isPresenting) {
             withAnimation(.easeOut(duration: 0.2)) { showPresentingHint = viewModel.isPresenting }
             guard viewModel.isPresenting else { return }
@@ -1196,7 +1201,7 @@ struct EditorView: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hoverPaste = $0 }
-                .help("Paste into \(AppDelegate.shared?.previousAppName ?? "the app you came from") (⌘↩)")
+                .help("Paste into \(viewModel.previousAppName ?? "the app you came from") (⌘↩)")
 
                 // Save is the primary action, so it gets the accent fill.
                 Button {
@@ -1283,6 +1288,7 @@ struct EditorView: View {
         findAnchor = range.location
         (tv as? MangleTextView)?.collapseMultipleSelections()
         tv.setSelectedRange(range)
+        lastFindSelection = range
         tv.scrollRangeToVisible(range)
         tv.showFindIndicator(for: range)
         if let wrappedMessage { AppDelegate.shared?.showToast(wrappedMessage) }
@@ -1638,10 +1644,10 @@ struct EditorView: View {
         if let tv = textView {
             let sel = tv.selectedRange()
             let selected = (tv.string as NSString).substring(with: sel)
-            // The current match is selected while Find is open; seeding from it would swap a
-            // regex like `\d+` for the text it matched.
-            let onCurrentMatch = showFindBar && (tv as? MangleTextView)?.currentFindRange == sel
-            if !onCurrentMatch, let search = Self.findSeed(for: selected, useRegex: useRegex) {
+            // A match Find selected isn't a new search: seeding from it would swap a regex
+            // like `\d+` for the text it matched.
+            let onFindMatch = sel == lastFindSelection || (showFindBar && (tv as? MangleTextView)?.currentFindRange == sel)
+            if !onFindMatch, let search = Self.findSeed(for: selected, useRegex: useRegex) {
                 findText = search
                 // The field's onChange doesn't run while the bar is closed.
                 UserDefaults.standard.set(findText, forKey: Self.lastFindTextKey)
@@ -1665,6 +1671,7 @@ struct EditorView: View {
         let target = matchRanges.first(where: { $0.location >= findAnchor }) ?? matchRanges[0]
         (tv as? MangleTextView)?.collapseMultipleSelections()
         tv.setSelectedRange(target)
+        lastFindSelection = target
         tv.scrollRangeToVisible(target)
         updateCurrentMatch(for: target)
     }
@@ -1840,8 +1847,8 @@ struct EditorView: View {
         let status = viewModel.status
         var commands: [EditorCommand] = [
             EditorCommand(title: "Save to Clipboard", section: "File", shortcut: "⌘S", keywords: ["copy"], run: onSave),
-            EditorCommand(title: "Paste into \(AppDelegate.shared?.previousAppName ?? "Previous App")", section: "File", shortcut: "⌘↩",
-                          key: "File/Save and Paste", run: onSaveAndPaste),
+            EditorCommand(title: "Paste into \(viewModel.previousAppName ?? "Previous App")", section: "File", shortcut: "⌘↩",
+                          key: "File/Save and Paste", keywords: ["previous app", "save and paste"], run: onSaveAndPaste),
             EditorCommand(title: "Copy Without Closing", section: "File", detail: "Copies the text, keeps the editor open",
                           key: "File/Copy to Clipboard", keywords: ["clipboard"], run: copyDocument),
             EditorCommand(title: "Revert to Original", section: "File", isEnabled: viewModel.isDirty && !viewModel.isScratch,

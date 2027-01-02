@@ -44,9 +44,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     var clipboardChangeCountOnHide: Int = 0
     /// The app that was frontmost when the editor/history opened — Save & Paste returns to it,
     /// and so does focus when the last Mangle window hides.
-    private var previousApp: NSRunningApplication?
-    /// Where Paste (⌘↩) will go, for its tooltip.
-    var previousAppName: String? { previousApp?.isTerminated == false ? previousApp?.localizedName : nil }
+    private var previousApp: NSRunningApplication? {
+        // Published on the view model so Paste's tooltip and palette title follow it.
+        didSet { editorViewModel.previousAppName = previousApp?.localizedName }
+    }
     /// The last other app to come to the front. Opening Mangle from Spotlight or Raycast
     /// activates it before it shows anything, so by then it's frontmost itself.
     private var lastOtherApp: NSRunningApplication?
@@ -56,8 +57,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// every time the app loses focus.
     private var writtenEditDraft: EditorDraft?
     private var writtenScratchDraft: EditorDraft?
-    private static let editorSizeKey = "EditorWindowSize"
-    private static let historySizeKey = "HistoryWindowSize"
+    private static let editorSizeKey = "EditorWindowContentSize"
+    private static let historySizeKey = "HistoryWindowContentSize"
+    /// Where the sizes used to be kept, as frames rather than content sizes.
+    private static let legacyFrameSizeKeys = [editorSizeKey: "EditorWindowSize", historySizeKey: "HistoryWindowSize"]
     /// Top-left corner of the editor or History, whichever moved last.
     private static let windowPositionKey = "WindowTopLeft"
     private static let takeOverNotification = Notification.Name("liamo.co.mangle.takeOver")
@@ -1595,11 +1598,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         guard let window else { return }
         if window === editorWindow, editorViewModel.isPresenting { return }
         UserDefaults.standard.set(NSStringFromSize(window.contentRect(forFrameRect: window.frame).size), forKey: key)
+        if let legacy = Self.legacyFrameSizeKeys[key] { UserDefaults.standard.removeObject(forKey: legacy) }
     }
     
     private func savedSize(key: String, default size: NSSize) -> NSSize {
-        guard let string = UserDefaults.standard.string(forKey: key) else { return size }
-        let saved = NSSizeFromString(string)
+        let saved: NSSize
+        if let string = UserDefaults.standard.string(forKey: key) {
+            saved = NSSizeFromString(string)
+        } else if let legacy = Self.legacyFrameSizeKeys[key], let string = UserDefaults.standard.string(forKey: legacy) {
+            // A frame from an older version: without its title bar, the window opens the size
+            // it was rather than one title bar taller.
+            let frame = NSRect(origin: .zero, size: NSSizeFromString(string))
+            saved = NSWindow.contentRect(forFrameRect: frame, styleMask: [.titled, .closable, .resizable]).size
+        } else {
+            return size
+        }
         return saved.width >= 400 && saved.height >= 300 ? saved : size
     }
 }

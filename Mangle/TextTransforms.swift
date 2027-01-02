@@ -721,7 +721,7 @@ nonisolated enum TextTransforms {
         if let start = runs.first(where: isWordStart) ?? runs.first {
             candidates.append(Array(start..<start + q.count))
         }
-        // Pieces: each continues the last match, starts a word, or stays in the last match's word.
+        // Pieces: each follows straight on from the last match, starts a word, or stays in the last match's word.
         var path: [Int] = []
         var failed = Set<Int>()
         func search(_ qi: Int, after prev: Int) -> Bool {
@@ -730,7 +730,10 @@ nonisolated enum TextTransforms {
             if failed.contains(key) { return false }
             for i in (prev + 1)..<c.count where c[i] == q[qi] {
                 let sameWord = qi > 0 && isWordChar(i) && (prev..<i).allSatisfy(isWordChar)
-                guard isWordStart(i) || sameWord else { continue }
+                // Straight after the last match is always fine, so typed punctuation
+                // ("Set Language: Py") matches the title's.
+                let continues = qi > 0 && i == prev + 1
+                guard isWordStart(i) || sameWord || continues else { continue }
                 path.append(i)
                 if search(qi + 1, after: i) { return true }
                 path.removeLast()

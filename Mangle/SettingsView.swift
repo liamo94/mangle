@@ -496,6 +496,8 @@ struct SettingsView: View {
                     .onChange(of: settings.editorShortcut) { settings.save() }
                     .onChange(of: settings.historyShortcut) { settings.save() }
                     .onChange(of: settings.scratchShortcut) { settings.save() }
+                    // Settings apply as they change, so the ⌘C ⌘C listener has to follow along.
+                    .onChange(of: settings.doubleCopyOpensEditor) { AppDelegate.shared?.updateDoubleCopyMonitor() }
                     
                     section("General") {
                         HStack {

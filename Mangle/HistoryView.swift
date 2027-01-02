@@ -399,7 +399,7 @@ struct HistoryView: View {
                 .listRowBackground(Color.clear)
                 .contextMenu {
                     Button("Paste") { onPaste(entry) }
-                    Button("Copy") { copyAndClose(entry) }
+                    Button("Copy and Close") { copyAndClose(entry) }
                     Button("Edit") { onSelectEntry(entry) }
                     Divider()
                     Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {

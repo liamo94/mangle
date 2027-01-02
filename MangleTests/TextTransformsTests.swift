@@ -255,6 +255,12 @@ import Testing
         #expect(TextTransforms.fuzzyMatch("te", in: "Set Text")?.positions == [4, 5])
     }
 
+    @Test func matchesTitlesTypedWithTheirPunctuation() {
+        #expect(TextTransforms.fuzzyMatch("set language: py", in: "Set Language: Python") != nil)
+        #expect(TextTransforms.fuzzyMatch("open in: zed", in: "Open In: Zed") != nil)
+        #expect(TextTransforms.fuzzyMatch("when clicking away: hide", in: "When Clicking Away: Hide") != nil)
+    }
+
     @Test func ignoresLettersScatteredAcrossWords() {
         #expect(TextTransforms.fuzzyMatch("paste", in: "Set Appearance: System") == nil)
         #expect(TextTransforms.fuzzyMatch("gc", in: "magic cat") == nil)
