@@ -319,4 +319,11 @@ extension MangleTextView: NSLayoutManagerDelegate {
         }
         return NSRect(x: glyphPosition.x, y: 0, width: placeholderWidth, height: proposedRect.height)
     }
+
+    /// Keeps `${` together when a line wraps, so a template placeholder isn't split as `$` / `{token}`.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
+        // `mutableString`: bridging `string` would copy the document at every break point.
+        guard let text = layoutManager.textStorage?.mutableString else { return true }
+        return LineWrap.allowsBreak(in: text, before: charIndex)
+    }
 }

@@ -317,6 +317,8 @@ class EditorViewModel: ObservableObject {
     /// holds the previous document, so `text` answers from `loadedText` instead.
     var appliedGeneration = -1
     @Published var currentLanguage: String = "plaintext"
+    /// The app Paste (⌘↩) goes to, for its tooltip and palette title.
+    @Published var previousAppName: String?
     var baseText: String = ""
     var languageIsManual: Bool = false  // true when user explicitly picked a language
     var sourceEntryID: UUID? = nil      // set when editing an existing history entry

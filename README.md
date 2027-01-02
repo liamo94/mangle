@@ -22,7 +22,7 @@
 
 Mangle sits in the menu bar with no Dock icon. When you need to tidy some text, press **⌃⌘E** (or **⌘C** twice) and a floating editor opens with the text you had selected in the front app. If nothing is selected, it opens the clipboard instead. Edit it, then:
 
-- **⌘S** saves it back to the clipboard
+- **⌘S** saves it back to the clipboard and hides the editor
 - **⌘↩** pastes it into the app you came from
 - **Esc** hides the editor and keeps your changes for next time
 
@@ -36,7 +36,7 @@ Everything you save goes into a searchable history, and there's a separate scrat
 - **Format Code** (⇧⌘F) using a bundled copy of Prettier for JavaScript, TypeScript, JSON, CSS, SCSS, LESS, HTML, Markdown, YAML and GraphQL
 - Multiple cursors (⌥⌘↑ / ⌥⌘↓), select next occurrence (⌘D), select all occurrences (⌃⌘G)
 - Code folding, line moving and duplicating, toggle comment, expand/shrink selection
-- Find and replace with match case, whole word and regular expressions
+- Find (⌘F) and replace (⌥⌘F) with match case, whole word and regular expressions
 - Go to line (⌃G), word wrap (⌥Z), zoom (⌘= / ⌘−)
 - **Open in** VS Code, Cursor, Zed, Sublime Text, Nova, BBEdit, Xcode, TextEdit or Notes when you need more room
 
@@ -70,7 +70,7 @@ Press **⌃⌘N** for a notepad that keeps its text between uses. **⌘N** insid
 
 ### Presentation mode
 
-**⌥⌘P** enlarges the editor to most of the screen with large text and minimal chrome, for showing code to other people. Use **→** and **←** to spotlight one line at a time.
+**⌥⌘P** enlarges the editor to most of the screen with large text and minimal chrome, for showing code to other people. Select lines to spotlight them and dim the rest, then use **→** and **←** to step the spotlight a line at a time. **Esc** drops the spotlight, and a second **Esc** leaves presentation mode.
 
 ### Window management
 
@@ -86,12 +86,13 @@ These are the defaults. The three global shortcuts can be changed in Settings.
 | ⌘C ⌘C | Same as above (global, can be turned off) |
 | ⌃⌘N | Open the scratch pad (global) |
 | ⌃⌘H | Open History (global) |
-| ⌘S | Save to clipboard |
-| ⌘↩ | Save and paste into the previous app |
+| ⌘S | Save to clipboard and hide |
+| ⌘↩ | Paste into the previous app |
 | ⌘K | Command palette |
 | ⌘T | Transform menu |
 | ⇧⌘F | Format code |
 | ⌘F | Find |
+| ⌥⌘F | Find and replace |
 | ⌥⌘P | Presentation mode |
 | ⌥⌘W | Discard the current document (it's kept in history) |
 | Esc | Hide the editor |

@@ -92,10 +92,15 @@ struct HistoryView: View {
     var body: some View {
         let entries = filteredEntries
         return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                sidebar(entries: entries)
-                Divider()
-                detailPane
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    // Grows with the window so wide windows show more of each entry, not just
+                    // a wider preview.
+                    sidebar(entries: entries)
+                        .frame(width: min(max(geo.size.width * 0.36, 260), 440))
+                    Divider()
+                    detailPane(hasEntries: !entries.isEmpty)
+                }
             }
             
             Divider()
@@ -242,7 +247,17 @@ struct HistoryView: View {
         HStack(spacing: 0) {
             if let entry = selectedEntry {
                 let meta = historyManager.meta(for: entry)
+                let total = historyManager.entries.count
+                let shown = filteredEntries.count
                 HStack(spacing: 12) {
+                    // A search always selects its first result, so the count goes here too.
+                    if !searchText.isEmpty && shown != total {
+                        Text("\(shown) of \(total)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .fixedSize()
+                            .help("\(shown) of \(total) entries match")
+                    }
                     Text(formatRelativeDate(entry.timestamp))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
@@ -255,6 +270,15 @@ struct HistoryView: View {
                     .fixedSize()
                 }
                 .padding(.horizontal, 14)
+            } else {
+                let total = historyManager.entries.count
+                let shown = filteredEntries.count
+                Text(total == 0 ? "No entries yet"
+                     : shown == total ? "\(total) \(total == 1 ? "entry" : "entries")"
+                     : "\(shown) of \(total) entries")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 14)
             }
             
             Spacer(minLength: 0)
@@ -325,41 +349,15 @@ struct HistoryView: View {
                     // No selection binding: the list's own highlight would paint over the
                     // row's, and keys and clicks already drive `selectedEntry`.
                     List {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            let isSelected = selectedEntry?.id == entry.id
-                            HistoryEntryRow(entry: entry, meta: historyManager.meta(for: entry), isSelected: isSelected,
-                                            pasteShortcut: index < 9 ? "⌘\(index + 1)" : nil,
-                                            codeFont: settings.editorFont)
-                                .onTapGesture {
-                                    NSApp.keyWindow?.makeFirstResponder(nil)
-                                    let now = Date()
-                                    if lastTapEntry == entry.id && now.timeIntervalSince(lastTapTime) < 0.4 {
-                                        onSelectEntry(entry)
-                                    } else {
-                                        selectedEntry = entry
-                                        lastTapEntry = entry.id
-                                        lastTapTime = now
-                                    }
-                                }
-                                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                                .contextMenu {
-                                    Button("Paste") { onPaste(entry) }
-                                    Button("Copy to Clipboard") { copyAndClose(entry) }
-                                    Button("Edit") { onSelectEntry(entry) }
-                                    Divider()
-                                    Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {
-                                        historyManager.togglePin(entry)
-                                    }
-                                    Divider()
-                                    Button("Delete", role: .destructive) { deleteEntry(entry) }
-                                }
-                        }
-                        .onDelete { indexSet in
-                            for index in indexSet {
-                                deleteEntry(entries[index])
-                            }
+                        // Pinned entries sit above newer ones, so label the two groups —
+                        // otherwise the times look out of order. Section headers, so a header
+                        // is never part of an entry's row (a delete swipe on it deleted the entry).
+                        let pinned = pinnedCount(entries)
+                        if filter != .pinned, pinned > 0, pinned < entries.count {
+                            Section { entryRows(entries, 0..<pinned) } header: { groupHeader("Pinned") }
+                            Section { entryRows(entries, pinned..<entries.count) } header: { groupHeader("Recent") }
+                        } else {
+                            entryRows(entries, 0..<entries.count)
                         }
                     }
                     .listStyle(.plain)
@@ -375,14 +373,65 @@ struct HistoryView: View {
                 }
             }
         }
-        .frame(width: 260)
         .background(Color(nsColor: AppTheme.windowBG))
     }
     
+    /// The rows for `entries[range]`. ⌘1–⌘9 count from the top of the whole list.
+    private func entryRows(_ entries: [HistoryEntry], _ range: Range<Int>) -> some View {
+        let items = Array(entries.enumerated())[range].map { $0 }
+        return ForEach(items, id: \.element.id) { index, entry in
+            HistoryEntryRow(entry: entry, meta: historyManager.meta(for: entry), isSelected: selectedEntry?.id == entry.id,
+                            pasteShortcut: index < 9 ? "⌘\(index + 1)" : nil,
+                            codeFont: settings.editorFont)
+                .onTapGesture {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    let now = Date()
+                    if lastTapEntry == entry.id && now.timeIntervalSince(lastTapTime) < 0.4 {
+                        onSelectEntry(entry)
+                    } else {
+                        selectedEntry = entry
+                        lastTapEntry = entry.id
+                        lastTapTime = now
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .contextMenu {
+                    Button("Paste") { onPaste(entry) }
+                    Button("Copy and Close") { copyAndClose(entry) }
+                    Button("Edit") { onSelectEntry(entry) }
+                    Divider()
+                    Button(entry.isPinned ? "Unpin (⌘P)" : "Pin (⌘P)") {
+                        historyManager.togglePin(entry)
+                    }
+                    Divider()
+                    Button("Delete", role: .destructive) { deleteEntry(entry) }
+                }
+        }
+        // Offsets into `items`, which starts at zero whatever the range.
+        .onDelete { offsets in
+            for offset in offsets { deleteEntry(items[offset].element) }
+        }
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(.secondary)
+            .textCase(.uppercase)
+            // In line with the rows' text (their inset plus padding).
+            .padding(.leading, 16)
+    }
+
+    private func pinnedCount(_ entries: [HistoryEntry]) -> Int {
+        entries.prefix(while: \.isPinned).count
+    }
+
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundColor(AppTheme.tealSUI)
+                .foregroundColor(AppTheme.accentTextSUI)
                 .imageScale(.small)
             TextField("Type to search…", text: $searchText)
                 .textFieldStyle(.plain)
@@ -404,19 +453,23 @@ struct HistoryView: View {
     // MARK: - Detail Pane
     
     @ViewBuilder
-    private var detailPane: some View {
+    private func detailPane(hasEntries: Bool) -> some View {
         if let entry = selectedEntry {
             let lang = entry.language ?? historyManager.meta(for: entry).detectedLanguage
             // No .id(entry.id): recreating the view per selection built a fresh Highlightr
             // (a new JS context evaluating ~1 MB of highlight.js) on every arrow key.
             SyntaxPreviewView(entryID: entry.id, text: entry.text, language: lang, lineCount: historyManager.meta(for: entry).lines,
                               font: settings.editorFont.nsFont(size: settings.fontSize), isDark: colorScheme == .dark)
-        } else {
+        } else if hasEntries {
             emptyState(
                 icon: "sidebar.left",
                 title: "Select an Entry",
-                subtitle: "Choose a clipboard entry from the list"
+                subtitle: "Choose an entry from the list"
             )
+        } else {
+            // The list's empty state already says why; a second message here would compete with it.
+            Color(nsColor: AppTheme.windowBG)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     
@@ -502,16 +555,16 @@ struct HistoryEntryRow: View {
                 if entry.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 9))
-                        .foregroundColor(AppTheme.tealSUI)
-                }
-                if entry.isScratch {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 9))
-                        .foregroundColor(.secondary)
-                        .help("Saved from a scratch pad")
+                        .foregroundColor(AppTheme.accentTextSUI)
                 }
                 Text(formatRelativeDate(entry.timestamp))
                     .foregroundColor(.secondary)
+                if entry.isScratch {
+                    Text("·").foregroundColor(.secondary)
+                    Text("Scratch Pad")
+                        .foregroundColor(.secondary)
+                        .help("Saved from a scratch pad")
+                }
                 if language != "plaintext" {
                     Circle()
                         .fill(EditorView.languageColor(language))

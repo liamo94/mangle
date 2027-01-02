@@ -687,24 +687,64 @@ nonisolated enum TextTransforms {
     }
 
     /// Like `fuzzyScore`, plus the Character offsets in `candidate` that matched.
+    ///
+    /// The query matches as one unbroken run anywhere ("script" in "TypeScript"), or in pieces
+    /// that each start a word or carry on the word the last piece was in ("json min" in
+    /// "JSON Minify", "fmt" in "Format"). Letters picked out of the middle of unrelated words
+    /// don't count, so "paste" doesn't find "Set Appearance: System".
     static func fuzzyMatch(_ query: String, in candidate: String) -> (score: Int, positions: [Int])? {
         let q = Array(query.lowercased().filter { $0 != " " })
         guard !q.isEmpty else { return (0, []) }
-        let c = Array(candidate.lowercased())
-        var score = 0
-        var positions: [Int] = []
-        var lastMatch = -2
-        for (i, ch) in c.enumerated() where positions.count < q.count {
-            guard ch == q[positions.count] else { continue }
-            var points = 1
-            if i == lastMatch + 1 { points += 4 }
-            if i == 0 || !(c[i - 1].isLetter || c[i - 1].isNumber) { points += 6 }
-            score += points
-            lastMatch = i
-            positions.append(i)
+        let original = Array(candidate)
+        // One Character per Character, so offsets line up with `candidate`.
+        let c = original.map { String($0).lowercased().first ?? $0 }
+        guard c.count >= q.count else { return nil }
+
+        func isWordChar(_ i: Int) -> Bool { c[i].isLetter || c[i].isNumber }
+        func isWordStart(_ i: Int) -> Bool {
+            i == 0 || !isWordChar(i - 1) || (original[i].isUppercase && original[i - 1].isLowercase)
         }
-        guard positions.count == q.count else { return nil }
-        return (score * 100 / max(c.count, 1) + score, positions)
+        func score(_ positions: [Int]) -> Int {
+            var total = 0
+            for (n, i) in positions.enumerated() {
+                var points = 1
+                if n > 0, i == positions[n - 1] + 1 { points += 4 }
+                if isWordStart(i) { points += 6 }
+                total += points
+            }
+            return total * 100 / c.count + total
+        }
+
+        var candidates: [[Int]] = []
+        // An unbroken run, at a word start if there is one.
+        let runs = (0...(c.count - q.count)).filter { Array(c[$0..<$0 + q.count]) == q }
+        if let start = runs.first(where: isWordStart) ?? runs.first {
+            candidates.append(Array(start..<start + q.count))
+        }
+        // Pieces: each follows straight on from the last match, starts a word, or stays in the last match's word.
+        var path: [Int] = []
+        var failed = Set<Int>()
+        func search(_ qi: Int, after prev: Int) -> Bool {
+            if qi == q.count { return true }
+            let key = qi * (c.count + 1) + prev + 1
+            if failed.contains(key) { return false }
+            for i in (prev + 1)..<c.count where c[i] == q[qi] {
+                let sameWord = qi > 0 && isWordChar(i) && (prev..<i).allSatisfy(isWordChar)
+                // Straight after the last match is always fine, so typed punctuation
+                // ("Set Language: Py") matches the title's.
+                let continues = qi > 0 && i == prev + 1
+                guard isWordStart(i) || sameWord || continues else { continue }
+                path.append(i)
+                if search(qi + 1, after: i) { return true }
+                path.removeLast()
+            }
+            failed.insert(key)
+            return false
+        }
+        if search(0, after: -1) { candidates.append(path) }
+
+        guard let best = candidates.max(by: { score($0) < score($1) }) else { return nil }
+        return (score(best), best)
     }
 }
 

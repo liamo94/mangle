@@ -241,9 +241,29 @@ import Testing
     }
 
     @Test func wordStartsScoreHigher() throws {
-        let wordStarts = try #require(TextTransforms.fuzzyScore("gc", in: "git commit"))
-        let middle = try #require(TextTransforms.fuzzyScore("gc", in: "bigcat"))
+        let wordStarts = try #require(TextTransforms.fuzzyScore("tc", in: "Title Case"))
+        let middle = try #require(TextTransforms.fuzzyScore("tc", in: "fetch"))
         #expect(wordStarts > middle)
+    }
+
+    @Test func matchesRunsAndWordPieces() {
+        #expect(TextTransforms.fuzzyMatch("script", in: "TypeScript")?.positions == [4, 5, 6, 7, 8, 9])
+        #expect(TextTransforms.fuzzyMatch("jsonmin", in: "JSON Minify") != nil)
+        #expect(TextTransforms.fuzzyMatch("fmt", in: "Format") != nil)
+        #expect(TextTransforms.fuzzyMatch("cc", in: "camelCase")?.positions == [0, 5])
+        // Skips the "t" in "Set" for the word that starts with one.
+        #expect(TextTransforms.fuzzyMatch("te", in: "Set Text")?.positions == [4, 5])
+    }
+
+    @Test func matchesTitlesTypedWithTheirPunctuation() {
+        #expect(TextTransforms.fuzzyMatch("set language: py", in: "Set Language: Python") != nil)
+        #expect(TextTransforms.fuzzyMatch("open in: zed", in: "Open In: Zed") != nil)
+        #expect(TextTransforms.fuzzyMatch("when clicking away: hide", in: "When Clicking Away: Hide") != nil)
+    }
+
+    @Test func ignoresLettersScatteredAcrossWords() {
+        #expect(TextTransforms.fuzzyMatch("paste", in: "Set Appearance: System") == nil)
+        #expect(TextTransforms.fuzzyMatch("gc", in: "magic cat") == nil)
     }
 }
 
