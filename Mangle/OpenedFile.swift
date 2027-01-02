@@ -76,8 +76,9 @@ nonisolated enum OpenedFile {
     }
 
     /// Writes a copy beside the file and swaps it in, so a failed save can't leave the file
-    /// half written. Only if the sandbox refuses that (it grants access to the file, not its
-    /// folder) does it write in place; any other failure, like a full disk, leaves the file alone.
+    /// half written. If the sandbox refuses that (it grants access to the file, not its
+    /// folder), it writes in place, which isn't atomic. Any other failure, like a full disk
+    /// while writing the copy, leaves the file alone.
     static func write(_ data: Data, to url: URL) throws {
         let target = url.resolvingSymlinksInPath()
         let fileManager = FileManager.default

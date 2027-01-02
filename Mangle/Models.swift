@@ -92,8 +92,11 @@ class HistoryManager: ObservableObject {
     /// Adds `text` at the top. With `replacing`, saving an edit of that entry updates it in
     /// place instead of leaving a near-duplicate beside it — unless it's pinned, which keeps
     /// the original as it was.
-    func addEntry(_ text: String, isScratch: Bool = false, replacing sourceID: UUID? = nil) {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    /// Returns the entry this save updated or created, or nil when it added nothing of its own
+    /// (blank text, or text already in history under another entry).
+    @discardableResult
+    func addEntry(_ text: String, isScratch: Bool = false, replacing sourceID: UUID? = nil) -> UUID? {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         if let sourceID, let idx = entries.firstIndex(where: { $0.id == sourceID }),
            !entries[idx].isPinned, entries[idx].text != text,
@@ -104,7 +107,7 @@ class HistoryManager: ObservableObject {
             metaCache[entry.id] = nil
             entries.insert(entry, at: 0)
             saveHistory()
-            return
+            return entry.id
         }
 
         // Deduplicate against the whole list, not just the most recent entry — copying
@@ -116,13 +119,14 @@ class HistoryManager: ObservableObject {
                 entries.insert(existing, at: 0)
             }
             saveHistory()
-            return
+            return nil
         }
 
         let entry = HistoryEntry(text: text, isScratch: isScratch)
         entries.insert(entry, at: 0)
         enforceLimit()
         saveHistory()
+        return entry.id
     }
 
     /// Trim unpinned entries to the configured limit; pinned entries are kept regardless.
@@ -335,6 +339,9 @@ class EditorViewModel: ObservableObject {
     private var parked = EditorBuffer()
     /// Where the edit document came from (the scratch pad is always just "Scratch Pad").
     @Published var origin: EditorOrigin = .clipboard
+    /// Bumped whenever a document is replaced (not when switching between the two), so a save
+    /// panel left open can tell its document is gone.
+    private(set) var documentGeneration = 0
     /// The file the scratch pad was saved to with ⌘S, which later ⌘S presses save to again.
     @Published private(set) var scratchFile: TextFile?
     /// The file ⌘S saves the on-screen document to: the one the edit was opened from, or
@@ -399,6 +406,7 @@ class EditorViewModel: ObservableObject {
     func load(_ newText: String, language: String? = nil) {
         show(scratch: false)
         let detected = language ?? Self.detectLanguage(newText)
+        documentGeneration += 1
         apply(EditorBuffer(text: newText, baseText: newText, language: detected, languageIsManual: language != nil), scratch: false)
     }
 
@@ -406,11 +414,13 @@ class EditorViewModel: ObservableObject {
     func loadScratch() {
         show(scratch: true)
         scratchFile = nil
+        documentGeneration += 1
         apply(EditorBuffer(), scratch: true)
     }
 
     /// Replaces a document, on screen or parked — e.g. with a draft from the previous run.
     func set(_ buffer: EditorBuffer, scratch: Bool) {
+        documentGeneration += 1
         if scratch == isScratch {
             apply(buffer, scratch: scratch)
         } else {
@@ -427,7 +437,15 @@ class EditorViewModel: ObservableObject {
     /// mustn't stay tied to its file, or ⌘S would blank it.
     func discard() {
         if isScratch { scratchFile = nil } else { origin = .clipboard }
+        documentGeneration += 1
         apply(EditorBuffer(), scratch: isScratch)
+    }
+
+    /// Replaces the on-screen document's text with its file's newer copy on disk.
+    func reload(_ newText: String, from file: TextFile) {
+        apply(EditorBuffer(text: newText, baseText: newText, language: currentLanguage,
+                           languageIsManual: languageIsManual, sourceEntryID: sourceEntryID), scratch: isScratch)
+        link(to: file)
     }
 
     private func apply(_ buffer: EditorBuffer, scratch: Bool) {
