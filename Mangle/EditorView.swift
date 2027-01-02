@@ -668,7 +668,7 @@ struct EditorView: View {
                 }
                 // The palette keeps focus in its search field; drive its list from here.
                 if showPalette {
-                    // ⌃⌘ arrows and ⌃⌘= / ⌃⌘− move and size the window from anywhere (the app
+                    // ⌃⌘ and ⌃⇧⌘ arrows and ⌃⌘= / ⌃⌘− move and size the window from anywhere (the app
                     // delegate handles them), the palette included.
                     if WindowArrangement.forKey(event) != nil { return event }
                     let key = event.charactersIgnoringModifiers?.lowercased()
@@ -2053,8 +2053,8 @@ struct EditorView: View {
         return sections
     }
     
-    /// Moving and sizing the window (as ⌃⌘ and the arrows, ⌃⌘= and ⌃⌘− do), and the two
-    /// window settings.
+    /// Moving and sizing the window (as ⌃⌘ and ⌃⇧⌘ and the arrows, ⌃⌘= and ⌃⌘− do), and the
+    /// two window settings.
     private var windowCommands: [EditorCommand] {
         let resize = ["resize", "window size"]
         var commands = [
@@ -2063,16 +2063,19 @@ struct EditorView: View {
             EditorCommand(title: "Make Window Smaller", section: "Window", shortcut: "⌃⌘−", key: "View/Decrease Window Size",
                           keywords: resize + ["shrink", "reduce", "decrease"]) { onArrangeWindow(.step(-1)) },
         ]
-        let nudges: [(name: String, arrow: String, dx: CGFloat, dy: CGFloat)] = [
-            ("Left", "←", -1, 0), ("Right", "→", 1, 0), ("Up", "↑", 0, 1), ("Down", "↓", 0, -1),
-        ]
-        commands += nudges.map { nudge in
-            EditorCommand(title: "Move Window \(nudge.name)", section: "Window", shortcut: "⌃⌘\(nudge.arrow)", keywords: ["nudge"]) {
-                onArrangeWindow(.nudge(dx: nudge.dx * WindowArrangement.nudge, dy: nudge.dy * WindowArrangement.nudge))
+        commands += SnapDirection.allCases.map { direction in
+            EditorCommand(title: "Move Window \(direction.name)", section: "Window", shortcut: "⌃⌘\(direction.arrow)", keywords: ["nudge"]) {
+                onArrangeWindow(.nudge(dx: direction.unit.dx * WindowArrangement.nudge, dy: direction.unit.dy * WindowArrangement.nudge))
+            }
+        }
+        commands += SnapDirection.allCases.map { direction in
+            EditorCommand(title: "Snap Window \(direction.name)", section: "Window", shortcut: "⌃⇧⌘\(direction.arrow)",
+                          keywords: ["snap", "corner", "edge", "middle", "centre", "center"]) {
+                onArrangeWindow(.snap(direction))
             }
         }
         commands += WindowPlace.allCases.map { place in
-            EditorCommand(title: "Move Window: \(place.title)", section: "Window", keywords: ["snap", "position", "corner", "edge", "centre"]) {
+            EditorCommand(title: "Move Window: \(place.title)", section: "Window", keywords: ["snap", "position", "corner", "edge", "middle", "centre"]) {
                 onArrangeWindow(.place(place))
             }
         }
@@ -4832,7 +4835,7 @@ private struct ShortcutsPopover: View {
         ]),
         ("Window", [
             (["⌃⌘←→↑↓"],    "Move Window"),
-            (["⌃⇧⌘←"],      "Move Window Further"),
+            (["⌃⇧⌘←→↑↓"],   "Snap to Corner, Edge or Middle"),
             (["⌃⌘="],       "Make Window Bigger"),
             (["⌃⌘−"],       "Make Window Smaller"),
             (["⌘K size 60"], "Window Size or Place"),
