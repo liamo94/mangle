@@ -443,7 +443,8 @@ struct EditorView: View {
     @State private var findAnchor = 0
     /// The match Find last selected (⌘G and Return too, with the bar closed or open), so ⌘F
     /// on it keeps the search rather than swapping a regex for the text it matched.
-    @State private var lastFindSelection: NSRange?
+    /// With its text, so a selection at the same place after typing over it isn't taken for it.
+    @State private var lastFindSelection: (range: NSRange, text: String)?
     // Restored from the last search so reopening Find doesn't start from scratch.
     @State private var findText = UserDefaults.standard.string(forKey: EditorView.lastFindTextKey) ?? ""
     @State private var replaceText = ""
@@ -1288,7 +1289,7 @@ struct EditorView: View {
         findAnchor = range.location
         (tv as? MangleTextView)?.collapseMultipleSelections()
         tv.setSelectedRange(range)
-        lastFindSelection = range
+        lastFindSelection = (range, (tv.string as NSString).substring(with: range))
         tv.scrollRangeToVisible(range)
         tv.showFindIndicator(for: range)
         if let wrappedMessage { AppDelegate.shared?.showToast(wrappedMessage) }
@@ -1646,7 +1647,7 @@ struct EditorView: View {
             let selected = (tv.string as NSString).substring(with: sel)
             // A match Find selected isn't a new search: seeding from it would swap a regex
             // like `\d+` for the text it matched.
-            let onFindMatch = sel == lastFindSelection || (showFindBar && (tv as? MangleTextView)?.currentFindRange == sel)
+            let onFindMatch = (lastFindSelection?.range == sel && lastFindSelection?.text == selected) || (showFindBar && (tv as? MangleTextView)?.currentFindRange == sel)
             if !onFindMatch, let search = Self.findSeed(for: selected, useRegex: useRegex) {
                 findText = search
                 // The field's onChange doesn't run while the bar is closed.
@@ -1671,7 +1672,7 @@ struct EditorView: View {
         let target = matchRanges.first(where: { $0.location >= findAnchor }) ?? matchRanges[0]
         (tv as? MangleTextView)?.collapseMultipleSelections()
         tv.setSelectedRange(target)
-        lastFindSelection = target
+        lastFindSelection = (target, (tv.string as NSString).substring(with: target))
         tv.scrollRangeToVisible(target)
         updateCurrentMatch(for: target)
     }
@@ -3843,6 +3844,9 @@ struct CustomTextEditor: NSViewRepresentable {
             // Disable highlighting while replacing so we don't run a pass with the previous
             // document's language, then highlight once with the right one.
             storage.language = nil
+            // Before the swap: it moves the selection, and leaving the match would update
+            // EditorView's state in the middle of this view update.
+            (textView as? MangleTextView)?.currentFindRange = nil
             storage.beginEditing()
             storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: text)
             let font = currentEditorFont.nsFont(size: parent.fontSize)

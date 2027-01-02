@@ -591,6 +591,11 @@ struct SettingsView: View {
                                         // Digits only: no minus signs, decimals or letters.
                                         let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(9))
                                         if digits != text { limitText = digits }
+                                        // Taken as typed, so the stepper steps from it.
+                                        if pendingLimit > 0, let n = Int(digits), n > 0 {
+                                            pendingLimit = n
+                                            lastLimit = n
+                                        }
                                     }
                                     .onChange(of: limitFocused) { _, focused in
                                         if !focused { commitLimit() }

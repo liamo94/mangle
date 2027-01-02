@@ -251,7 +251,7 @@ struct HistoryView: View {
                 let shown = filteredEntries.count
                 HStack(spacing: 12) {
                     // A search always selects its first result, so the count goes here too.
-                    if shown != total {
+                    if !searchText.isEmpty && shown != total {
                         Text("\(shown) of \(total)")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)

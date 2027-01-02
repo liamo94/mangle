@@ -188,6 +188,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             if SettingsManager.shared.clickAway == .stayBehind { self.dropBehind(app) }
         }
         
+        // Paste's tooltip shouldn't name an app that has quit; ⌘↩ only copies then.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app == self.previousApp else { return }
+            self.editorViewModel.previousAppName = nil
+        }
+        
         NotificationCenter.default.addObserver(
             self, selector: #selector(appDidBecomeActive),
             name: NSApplication.didBecomeActiveNotification, object: nil
