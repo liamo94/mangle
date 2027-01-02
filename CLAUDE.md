@@ -13,6 +13,11 @@ features and shortcuts. The repo is still called Pastedit; the app was renamed.
   parts of the editor that can be reasoned about on their own.
 - `Mangle/Prettier/`: a bundled copy of Prettier, run through JavaScriptCore. Don't edit it.
 - `Vendor/Highlightr`: a vendored Swift package for syntax highlighting.
+- Two app targets build the same sources. **Mangle** is the App Store build. **Mangle Direct** is
+  the GitHub download: it adds Sparkle (`Mangle/Updates.swift`, code behind `#if DIRECT`) and has
+  its own `Direct/Info.plist` and `Direct/Mangle.entitlements`. A change to one target's build
+  settings or Info.plist goes in the other too; `scripts/check-direct-target.sh` (run in CI) fails
+  if they drift apart. Sparkle must never reach the App Store target.
 
 ## Commands
 
@@ -38,7 +43,7 @@ touching the project file.
   the Transform menu and the command palette.
 - Keep the README's feature list and shortcut table in step with the code.
 - Releases: `docs/RELEASING.md`. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` for both
-  Debug and Release.
+  Debug and Release. They're set once, on the project, so both app targets share them.
 
 ## Checking your work
 

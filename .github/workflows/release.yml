@@ -1,7 +1,8 @@
-# Pushing a tag like v1.8.0 builds Mangle, signs it with the Developer ID certificate, notarizes
-# and staples it (scripts/release.sh), and puts Mangle.dmg on a draft GitHub release with notes
-# generated from the pull requests merged since the last release. You read the draft and publish
-# it. docs/RELEASING.md has the steps.
+# Pushing a tag like v1.8.0 builds Mangle Direct, signs it with the Developer ID certificate,
+# notarizes and staples it, and writes Sparkle's appcast.xml (scripts/release.sh). Both go on a
+# draft GitHub release with notes generated from the pull requests merged since the last release.
+# You read the draft and publish it, which is also when installed copies are offered the update.
+# docs/RELEASING.md has the steps.
 #
 # Secrets (Settings → Secrets and variables → Actions):
 #   MAC_CERTIFICATE_P12       the Developer ID Application certificate and its key, as a base64 .p12
@@ -9,6 +10,7 @@
 #   APPLE_API_KEY_P8          the App Store Connect API key (.p8) notarizing signs in with
 #   APPLE_API_KEY_ID          its Key ID
 #   APPLE_API_ISSUER          its Issuer ID
+#   SPARKLE_ED_PRIVATE_KEY    the EdDSA key Sparkle checks updates against (generate_keys -x)
 name: Release
 
 on:
@@ -74,17 +76,19 @@ jobs:
           APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: scripts/release.sh
 
-      # A draft: nobody sees it until you publish it. The dmg's name has no version, so
-      # releases/latest/download/Mangle.dmg always links to the newest one.
+      # A draft: nobody sees it until you publish it. The file names have no version, so
+      # releases/latest/download/Mangle.dmg always links to the newest dmg, and the feed installed
+      # copies check (releases/latest/download/appcast.xml) offers the newest version.
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "Mangle $VERSION" --generate-notes \
-            build/release/Mangle.dmg
+            build/release/Mangle.dmg build/release/appcast.xml
 
       - name: Remove the keychain and key
         if: always()

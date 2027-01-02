@@ -31,6 +31,9 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Mangle Direct matches Mangle
+        run: scripts/check-direct-target.sh
+
       - name: Build
         run: |
           set -o pipefail
@@ -40,6 +43,20 @@ jobs:
             -configuration ${{ matrix.configuration }} \
             -destination 'platform=macOS' \
             -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      # The GitHub download: the same app with Sparkle, built from the same sources (#if DIRECT).
+      - name: Build Mangle Direct
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Mangle.xcodeproj \
+            -scheme "Mangle Direct" \
+            -configuration ${{ matrix.configuration }} \
+            -destination 'platform=macOS' \
+            -derivedDataPath DerivedData-Direct \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""

@@ -11,6 +11,8 @@ xcuserdata/
 .build/
 Packages/
 Package.resolved
+# The app pins its packages (Sparkle), so CI builds and signs with the same version.
+!Mangle.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # === Xcode build products ===
 build/
