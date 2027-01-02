@@ -220,6 +220,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         // Hide dock icon for a cleaner utility app experience
         NSApp.setActivationPolicy(.accessory)
         
+        #if DIRECT
+        _ = Updates.shared
+        #endif
     }
     
     /// Opening Mangle while it's already running (Spotlight, Raycast, Finder) shows the
@@ -290,6 +293,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         menu.addItem(recentItem)
         
         menu.addItem(NSMenuItem.separator())
+        #if DIRECT
+        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(Updates.checkForUpdates(_:)), keyEquivalent: "")
+        updatesItem.target = Updates.shared
+        menu.addItem(updatesItem)
+        #endif
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Mangle", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))

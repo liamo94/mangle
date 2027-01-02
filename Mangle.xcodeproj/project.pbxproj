@@ -8,10 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		AA000003AA0000AA000003AA /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = AA000002AA0000AA000002AA /* Highlightr */; };
+		CC0000072F40000000000001 /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = CC0000082F40000000000001 /* Highlightr */; };
+		CC0000092F40000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = CC00000A2F40000000000001 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		0C72C6EA2F2A714A006B1EAF /* Mangle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mangle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC0000012F40000000000001 /* Mangle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mangle.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000012F30000000000001 /* MangleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MangleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -33,6 +36,13 @@
 			);
 			target = 0C72C6E92F2A714A006B1EAF /* Mangle */;
 		};
+		CC0000022F40000000000001 /* Exceptions for "Mangle" folder in "Mangle Direct" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = CC0000032F40000000000001 /* Mangle Direct */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -40,6 +50,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				0CEA5A572F2E4E4F00E1FF2D /* Exceptions for "Mangle" folder in "Mangle" target */,
+				CC0000022F40000000000001 /* Exceptions for "Mangle" folder in "Mangle Direct" target */,
 			);
 			path = Mangle;
 			sourceTree = "<group>";
@@ -57,6 +68,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA000003AA0000AA000003AA /* Highlightr in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC0000052F40000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CC0000072F40000000000001 /* Highlightr in Frameworks */,
+				CC0000092F40000000000001 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,6 +104,7 @@
 			children = (
 				0C72C6EA2F2A714A006B1EAF /* Mangle.app */,
 				BB0000012F30000000000001 /* MangleTests.xctest */,
+				CC0000012F40000000000001 /* Mangle.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -135,6 +156,30 @@
 			productReference = BB0000012F30000000000001 /* MangleTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		CC0000032F40000000000001 /* Mangle Direct */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CC00000E2F40000000000001 /* Build configuration list for PBXNativeTarget "Mangle Direct" */;
+			buildPhases = (
+				CC0000042F40000000000001 /* Sources */,
+				CC0000052F40000000000001 /* Frameworks */,
+				CC0000062F40000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0C72C6EC2F2A714A006B1EAF /* Mangle */,
+			);
+			name = "Mangle Direct";
+			packageProductDependencies = (
+				CC0000082F40000000000001 /* Highlightr */,
+				CC00000A2F40000000000001 /* Sparkle */,
+			);
+			productName = Mangle;
+			productReference = CC0000012F40000000000001 /* Mangle.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -152,6 +197,9 @@
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = 0C72C6E92F2A714A006B1EAF;
 					};
+					CC0000032F40000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = 0C72C6E52F2A714A006B1EAF /* Build configuration list for PBXProject "Mangle" */;
@@ -165,6 +213,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				AA000001AA0000AA000001AA /* XCLocalSwiftPackageReference "Vendor/Highlightr" */,
+				CC00000B2F40000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0C72C6EB2F2A714A006B1EAF /* Products */;
@@ -173,12 +222,20 @@
 			targets = (
 				0C72C6E92F2A714A006B1EAF /* Mangle */,
 				BB0000032F30000000000001 /* MangleTests */,
+				CC0000032F40000000000001 /* Mangle Direct */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0C72C6E82F2A714A006B1EAF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC0000062F40000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -209,6 +266,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000042F40000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -223,6 +287,7 @@
 		0C72C6F32F2A714A006B1EAF /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 18;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -274,6 +339,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.8.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -285,6 +351,7 @@
 		0C72C6F42F2A714A006B1EAF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 18;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -330,6 +397,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.8.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -343,7 +411,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = M2Q9XTMK9B;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -367,7 +434,6 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -391,7 +457,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
 				DEVELOPMENT_TEAM = M2Q9XTMK9B;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -415,7 +480,6 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.8.0;
 				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -476,6 +540,82 @@
 			};
 			name = Release;
 		};
+		CC00000C2F40000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Direct/Mangle.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = M2Q9XTMK9B;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Direct/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Mangle;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle;
+				PRODUCT_NAME = Mangle;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		CC00000D2F40000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Direct/Mangle.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = M2Q9XTMK9B;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Direct/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Mangle;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				PRODUCT_BUNDLE_IDENTIFIER = liamo.co.mangle;
+				PRODUCT_NAME = Mangle;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DIRECT $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -506,6 +646,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		CC00000E2F40000000000001 /* Build configuration list for PBXNativeTarget "Mangle Direct" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC00000C2F40000000000001 /* Debug */,
+				CC00000D2F40000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -515,11 +664,32 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		CC00000B2F40000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		AA000002AA0000AA000002AA /* Highlightr */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AA000001AA0000AA000001AA /* XCLocalSwiftPackageReference "Vendor/Highlightr" */;
 			productName = Highlightr;
+		};
+		CC0000082F40000000000001 /* Highlightr */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA000001AA0000AA000001AA /* XCLocalSwiftPackageReference "Vendor/Highlightr" */;
+			productName = Highlightr;
+		};
+		CC00000A2F40000000000001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CC00000B2F40000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

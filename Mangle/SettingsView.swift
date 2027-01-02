@@ -442,6 +442,9 @@ enum ThemeCatalog {
 
 struct SettingsView: View {
     @ObservedObject var settings = SettingsManager.shared
+    #if DIRECT
+    @ObservedObject var updates = Updates.shared
+    #endif
     // Pop-up buttons keep the title color they were drawn with when the appearance flips,
     // leaving dark text on a dark button, so they're rebuilt per color scheme.
     @Environment(\.colorScheme) private var colorScheme
@@ -530,6 +533,18 @@ struct SettingsView: View {
                             ))
                             .labelsHidden()
                         }
+                        
+                        #if DIRECT
+                        Divider()
+                        
+                        HStack {
+                            Text("Install Updates Automatically")
+                            Spacer()
+                            Toggle("", isOn: $updates.installsAutomatically)
+                                .labelsHidden()
+                        }
+                        .help("Download new versions in the background and install them when Mangle quits. Off, Mangle asks first. It checks once a day either way.")
+                        #endif
                         
                         Divider()
                         

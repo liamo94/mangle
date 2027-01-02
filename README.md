@@ -101,7 +101,11 @@ Pick **Show Keyboard Shortcuts** from the command palette for the full list.
 
 ## Install
 
-Get Mangle free from the [Mac App Store](https://liamo.co/mangle). It needs macOS 26.2 or later.
+Get Mangle free from the [Mac App Store](https://liamo.co/mangle), or download
+[Mangle.dmg](https://github.com/liamo94/mangle/releases/latest/download/Mangle.dmg) from GitHub.
+It needs macOS 26.2 or later. The App Store keeps its copy up to date. The download checks for a
+new version once a day and installs it when Mangle quits; turn off **Install Updates
+Automatically** in Settings to be asked first, or pick **Check for Updates…** from the menu bar.
 [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## Building from source
@@ -114,7 +118,8 @@ cd mangle
 open Mangle.xcodeproj
 ```
 
-Select the **Mangle** scheme and run it. To build from the command line without signing:
+Select the **Mangle** scheme and run it. The **Mangle Direct** scheme builds the GitHub download:
+the same app, plus [Sparkle](https://sparkle-project.org) for updates. To build from the command line without signing:
 
 ```sh
 xcodebuild build \
@@ -131,4 +136,6 @@ On first launch, macOS asks you to give Mangle **Accessibility** access in Syste
 
 ## Privacy
 
-Mangle doesn't make network requests. History, drafts and settings are stored locally in the app's sandbox container. You can pause history, cap its size, or clear it in Settings.
+The App Store version doesn't make network requests. The download makes one a day, to GitHub, to
+check for a new version. It carries Mangle's version number and nothing about you or your Mac. History, drafts and
+settings are stored locally in the app's sandbox container. You can pause history, cap its size, or clear it in Settings.

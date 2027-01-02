@@ -59,6 +59,9 @@ set in this repo, which can be a few days before the App Store release.
 
 ### Also
 
+- The download from GitHub updates itself. It checks once a day and installs a new version when
+  Mangle quits, or asks first if you turn off Install Updates Automatically in Settings. The menu
+  bar has Check for Updates…. Copies on 1.8.0 or older need this version downloaded by hand once.
 - The menu bar menu says Settings… and Quit Mangle.
 
 ## 1.8.0 (2026-12-23)
