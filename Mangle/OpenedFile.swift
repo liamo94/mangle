@@ -14,6 +14,9 @@ nonisolated struct TextFile: Equatable {
     var encoding: FileEncoding
     /// When the file last changed on disk as far as Mangle knows, to catch edits made elsewhere.
     var modified: Date?
+    /// The History entry this document's saves go into, which later saves update. Kept here
+    /// rather than in `sourceEntryID`, which means "editing a History entry" to the rest of the app.
+    var historyEntryID: UUID?
 
     var name: String { url.lastPathComponent }
 }

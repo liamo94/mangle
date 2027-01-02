@@ -1424,12 +1424,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         var saved = file
         saved.encoding = encoding
         saved.modified = OpenedFile.modificationDate(of: file.url)
-        vm.link(to: saved)
         // Saves go into history like ⌘S to the clipboard does, one entry per document that
         // later saves update, so what isn't dirty is always in history (⌘N relies on that).
         if !SettingsManager.shared.pauseHistory {
-            vm.sourceEntryID = historyManager.addEntry(text, isScratch: vm.isScratch, replacing: vm.sourceEntryID)
+            saved.historyEntryID = historyManager.addEntry(text, isScratch: vm.isScratch, replacing: file.historyEntryID)
         }
+        vm.link(to: saved)
         vm.markSaved()
         saveDraft()
         showToast(encoding == file.encoding ? "Saved \(file.name)" : "Saved \(file.name) as UTF-8")
@@ -1438,10 +1438,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
     /// Asks where to save the document on screen, then ties it to that file so later ⌘S
     /// presses save there: ⌘S on a scratch pad with no file yet, or Save As when the file
     /// went missing.
-    private func saveToNewFile(suggestedName: String? = nil, encoding: FileEncoding = .utf8) {
+    /// `previous` is the missing file for Save As: its name, encoding and History entry carry over.
+    private func saveToNewFile(previous: TextFile? = nil) {
         guard let window = editorWindow else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedName
+        panel.nameFieldStringValue = previous?.name
             ?? "Untitled.\(OpenIn.fileExtension(for: editorViewModel.currentLanguage))"
         // The sheet hides with the window, so by the time it's answered the document may
         // have been replaced (the hotkey, another Open With); its text mustn't go to this file.
@@ -1449,13 +1450,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
         let generation = editorViewModel.generation(scratch: scratch)
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            guard self.editorViewModel.isScratch == scratch,
-                  self.editorViewModel.generation(scratch: scratch) == generation else {
+            guard self.editorViewModel.generation(scratch: scratch) == generation else {
                 self.showToast("Not saved: that document was replaced")
                 return
             }
+            guard self.editorViewModel.isScratch == scratch else {
+                self.showToast("Not saved: switch back to the \(scratch ? "scratch pad" : "edit") and save again")
+                return
+            }
             // The panel already asked about replacing an existing file.
-            self.save(to: TextFile(url: url, encoding: encoding, modified: nil), overwritingChanges: true)
+            let file = TextFile(url: url, encoding: previous?.encoding ?? .utf8, modified: nil,
+                                historyEntryID: previous?.historyEntryID)
+            self.save(to: file, overwritingChanges: true)
         }
     }
 
@@ -1472,7 +1478,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             guard response == .alertFirstButtonReturn, let self,
                   self.editorViewModel.openFile?.url == file.url, !self.editorViewModel.isDirty else { return }
             do {
-                let (text, fresh) = try OpenedFile.read(file.url)
+                let (text, read) = try OpenedFile.read(file.url)
+                var fresh = read
+                fresh.historyEntryID = file.historyEntryID
                 self.editorViewModel.reload(text, from: fresh)
                 self.showToast("Reloaded \(file.name)")
             } catch OpenedFile.ReadError.tooLarge {
@@ -1508,7 +1516,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
                 self.save(to: file, overwritingChanges: true)
             case (.alertFirstButtonReturn, true):
                 // The alert sheet is still closing; the save panel can't open over it.
-                DispatchQueue.main.async { self.saveToNewFile(suggestedName: file.name, encoding: file.encoding) }
+                DispatchQueue.main.async { self.saveToNewFile(previous: file) }
             case (.alertSecondButtonReturn, true):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(self.editorViewModel.text, forType: .string)

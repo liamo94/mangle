@@ -92,8 +92,8 @@ class HistoryManager: ObservableObject {
     /// Adds `text` at the top. With `replacing`, saving an edit of that entry updates it in
     /// place instead of leaving a near-duplicate beside it — unless it's pinned, which keeps
     /// the original as it was.
-    /// Returns the entry this save updated or created, or nil when it added nothing of its own
-    /// (blank text, or text already in history under another entry).
+    /// Returns the entry that now holds this save (updated, created, or `sourceID` unchanged),
+    /// or nil for blank text or text already in history under another entry.
     @discardableResult
     func addEntry(_ text: String, isScratch: Bool = false, replacing sourceID: UUID? = nil) -> UUID? {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -119,7 +119,8 @@ class HistoryManager: ObservableObject {
                 entries.insert(existing, at: 0)
             }
             saveHistory()
-            return nil
+            // Unchanged text (a save with no edits) is still the caller's own entry.
+            return entries[0].id == sourceID ? sourceID : nil
         }
 
         let entry = HistoryEntry(text: text, isScratch: isScratch)
